@@ -292,7 +292,8 @@ type UpdateHostRequest struct {
 	Categories                *[]int    `json:"categories,omitempty"`
 	// Macros replaces the full set of macros defined directly on the host:
 	// a direct macro missing from the list is deleted
-	// (MacroDifference.php:100-106 in Centreon's src/Core/Macro/Domain/Model).
+	// (MacroDifference.php:100-106 in Centreon's src/Core/Macro/Domain/Model,
+	// develop branch at 9165df98).
 	// Centreon also drops a sent macro whose name, value and password flag equal
 	// the inherited one, and a non-password macro with an empty value that the
 	// check command defines (same file, :130 and :143, :189-199). Send password
@@ -396,7 +397,8 @@ func (s *HostService) Delete(ctx context.Context, id int) error {
 // (src/Core/Host/Application/InheritanceManager.php:47-65), which sorts parents
 // by their order and recurses in pre-order, and Macro::resolveInheritance
 // (src/Core/Macro/Domain/Model/Macro.php:158-182), where the first owner along
-// that line wins. That match comes from reading the code and is NOT MEASURED
+// that line wins (Centreon develop branch at 9165df98). That match comes from
+// reading the code and is NOT MEASURED
 // against a live server, nor is the order of templates with equal order values.
 // An inherited macro shadowed by a macro of the same name that comes earlier is
 // omitted. Command macros are not included.

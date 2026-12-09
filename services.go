@@ -51,9 +51,9 @@ func (m ServiceMacro) ToMacro() Macro {
 // 404. Unlike Service (the list shape), references other than categories and
 // groups are raw IDs. Macros lists only the macros defined directly on the
 // service; macros inherited from service templates or commands are not
-// returned (src/Core/Service/Application/UseCase/GetService/GetService.php:95
-// and :111 in the Centreon sources read them through findByServiceIds, which
-// selects by the service's own id).
+// returned. Centreon reads them with findByServiceIds on the service's own id
+// only (src/Core/Service/Application/UseCase/GetService/GetService.php:95 and
+// :111, develop branch at 9165df98).
 type ServiceDetail struct {
 	ID        int    `json:"id"`
 	Name      string `json:"name"`
@@ -212,7 +212,8 @@ type UpdateServiceRequest struct {
 	ServiceGroups                     *[]int    `json:"service_groups,omitempty"`
 	// Macros replaces the full set of macros defined directly on the service:
 	// a direct macro missing from the list is deleted
-	// (MacroDifference.php:100-106 in Centreon's src/Core/Macro/Domain/Model).
+	// (MacroDifference.php:100-106 in Centreon's src/Core/Macro/Domain/Model,
+	// develop branch at 9165df98).
 	// Centreon also drops a sent macro that equals the inherited one (same file,
 	// :189-195). Send password macros you are not changing with
 	// KeepStoredPassword (see ServiceMacro.ToMacro). Leave Macros nil to keep
