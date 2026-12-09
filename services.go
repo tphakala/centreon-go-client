@@ -33,6 +33,15 @@ type ServiceMacro struct {
 	Description string  `json:"description,omitzero"`
 }
 
+// ToMacro converts a macro read from the API into a request Macro for a
+// read-modify-write update. A password macro (whose Value is nil because the
+// API masks it) becomes a Macro with KeepStoredPassword set, so resending it
+// does not overwrite the stored secret. Any other macro copies its Value, using
+// "" when it is nil.
+func (m ServiceMacro) ToMacro() Macro {
+	return toMacro(m.Name, m.Value, m.IsPassword, m.Description)
+}
+
 // ServiceDetail is the full service configuration returned by
 // ServiceService.Get (GET /configuration/services/{id}), including custom
 // macros.
@@ -40,9 +49,11 @@ type ServiceMacro struct {
 // This endpoint requires Centreon 25.10 or later; earlier versions have no
 // GET route for a single service and return an *APIError with HTTP status
 // 404. Unlike Service (the list shape), references other than categories and
-// groups are raw IDs. Per the Centreon 25.10 API, Macros includes macros
-// inherited from service templates and commands in addition to those defined
-// on the service itself.
+// groups are raw IDs. Macros lists only the macros defined directly on the
+// service; macros inherited from service templates or commands are not
+// returned. Centreon reads them with findByServiceIds on the service's own id
+// only (src/Core/Service/Application/UseCase/GetService/GetService.php:95 and
+// :111, develop branch at 9165df98).
 type ServiceDetail struct {
 	ID        int    `json:"id"`
 	Name      string `json:"name"`
@@ -199,7 +210,15 @@ type UpdateServiceRequest struct {
 	IconAlternative                   *string   `json:"icon_alternative,omitempty"`
 	ServiceCategories                 *[]int    `json:"service_categories,omitempty"`
 	ServiceGroups                     *[]int    `json:"service_groups,omitempty"`
-	Macros                            *[]Macro  `json:"macros,omitempty"`
+	// Macros replaces the full set of macros defined directly on the service:
+	// a direct macro missing from the list is deleted
+	// (MacroDifference.php:100-106 in Centreon's src/Core/Macro/Domain/Model,
+	// develop branch at 9165df98).
+	// Centreon also drops a sent macro that equals the inherited one (same file,
+	// :189-195). Send password macros you are not changing with
+	// KeepStoredPassword (see ServiceMacro.ToMacro). Leave Macros nil to keep
+	// the current macros untouched.
+	Macros *[]Macro `json:"macros,omitempty"`
 }
 
 // ServiceService provides service configuration operations.
@@ -228,9 +247,8 @@ func (s *ServiceService) ListByHost(ctx context.Context, hostID int, opts ...Lis
 }
 
 // Get returns the full configuration of the service with the given ID via a
-// direct GET request, including custom macros. Per the Centreon 25.10 API,
-// the returned macros also include those inherited from service templates and
-// commands.
+// direct GET request, including the custom macros defined directly on the
+// service (template- and command-inherited macros are not included).
 //
 // This requires Centreon 25.10 or later; earlier versions return an *APIError
 // with HTTP status 404.

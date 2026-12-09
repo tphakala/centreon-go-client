@@ -90,7 +90,7 @@ func main() {
 
 *\* by ID = filtered list lookup (API has no direct GET endpoint)*
 
-*\*\* `Get(ctx, id)` requires Centreon 25.10+ and returns the full configuration including custom macros (hosts: macros defined directly on the host; services: also includes macros inherited from service templates and commands). Host and service templates likewise expose a 25.10+ `Get(ctx, id)` returning the full template with its macros plus category and parent-template (host) or category and group (service) relationships that the list endpoint omits. Earlier versions have no single-resource GET route and return an API error with HTTP status 404: on those versions use `GetByID` for hosts and templates, and `ListByHost` for services (the services endpoint has no by-id lookup).*
+*\*\* `Get(ctx, id)` requires Centreon 25.10+ and returns the full configuration including custom macros (hosts: macros defined directly on the host; services: macros defined directly on the service; inherited macros are not returned for either). Host and service templates likewise expose a 25.10+ `Get(ctx, id)` returning the full template with its macros plus category and parent-template (host) or category and group (service) relationships that the list endpoint omits. Earlier versions have no single-resource GET route and return an API error with HTTP status 404: on those versions use `GetByID` for hosts and templates, and `ListByHost` for services (the services endpoint has no by-id lookup).*
 
 *\*\*\* `Commands.Create` returns the full `*Command`, not just an ID, because Centreon Web 25.10 exposes no per-id route for commands (GET/PUT/PATCH/DELETE on `/configuration/commands/{id}` return 404). There is therefore no `Get`, `Update`, or `Delete`, and a created command cannot be removed via the client.*
 
@@ -105,6 +105,26 @@ func main() {
 *‡ Media images live under `/configuration/medias`. `Create` uploads via multipart/form-data (the raw image bytes as a file part plus a required `directory`), not a JSON body; the client builds the multipart request for you. There is no JSON update modeled, and there is no content-download endpoint (`GET /configuration/medias/{id}/content` returns HTTP 405 on 25.10.16): the list `Media.URL` is the static path to fetch the raw image. Folders are listed via `ListFolders` (`/configuration/media/folders`) and are created implicitly when a media is uploaded into a new directory.*
 
 *\*\*\*\*\*\*\* Time period exceptions are typed, a breaking change from the `[]any` used through v2.0.0. Reads (`TimePeriod.Exceptions`) return `[]TimePeriodException`, each carrying a server-assigned, read-only `id` plus `day_range` and `time_range`. To set exceptions on an update, build `[]TimePeriodExceptionRequest` (`UpdateTimePeriodRequest.Exceptions`); it has no `id` field, so the read-only id is never sent by mistake. This read/write split mirrors a time period's templates, which are read as `[]NamedRef` but written as `[]int`. `Update` still sends `exceptions: []` when none are set, because Centreon 25.10.x requires the field.*
+
+### Custom macros
+
+`Macro` always sends `name`, `value`, `is_password` and `description`, because Centreon's request schemas require all four (an empty value or description goes out as `""`). Centreon masks password values on read, so a macro read back with `HostMacro.Value == nil` cannot be resent as-is. For a read-modify-write update, convert what you read with `HostMacro.ToMacro` (or `ServiceMacro.ToMacro`): a password macro becomes a `Macro` with `KeepStoredPassword` set, which sends `"value": null` so Centreon keeps the stored password. `KeepStoredPassword` is valid only with `IsPassword` and an empty `Value`; any other combination makes marshaling fail.
+
+PATCH `macros` replaces the full set of macros defined directly on the host or service: a direct macro missing from the list is deleted, and Centreon also drops a sent macro that equals the inherited one. Read the current set with `Get`, change it, and send all of it back.
+
+```go
+detail, err := client.Hosts.Get(ctx, hostID)
+if err != nil {
+    log.Fatal(err)
+}
+macros := make([]centreon.Macro, 0, len(detail.Macros))
+for _, m := range detail.Macros {
+    macros = append(macros, m.ToMacro())
+}
+err = client.Hosts.Update(ctx, hostID, &centreon.UpdateHostRequest{Macros: &macros})
+```
+
+`Hosts.ResolveMacros(ctx, hostID)` returns the effective macros of a host (its own, then those inherited through its templates, first definition wins, each tagged with its source). It costs one GET for the host plus one per distinct template.
 
 ### Platform & Version Gating
 
