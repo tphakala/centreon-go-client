@@ -3,7 +3,10 @@ package centreon
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -403,6 +406,12 @@ func TestHostService_Update_WithRelationshipFields(t *testing.T) {
 		if _, ok := body["name"]; ok {
 			t.Error("unexpected 'name' key in PATCH body")
 		}
+		// Raw bytes: a struct decode turns null into "" and cannot see it.
+		const wantMacros = `[{"name":"ENV","value":"prod","is_password":false,"description":""},` +
+			`{"name":"PW","value":null,"is_password":true,"description":""}]`
+		if got := string(body["macros"]); got != wantMacros {
+			t.Errorf("macros = %s, want %s", got, wantMacros)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	})
 
@@ -410,7 +419,10 @@ func TestHostService_Update_WithRelationshipFields(t *testing.T) {
 	err := c.Hosts.Update(t.Context(), 10, &UpdateHostRequest{
 		SNMPCommunity: &community,
 		Templates:     &[]int{100, 200},
-		Macros:        &[]Macro{{Name: "ENV", Value: "prod"}},
+		Macros: &[]Macro{
+			{Name: "ENV", Value: "prod"},
+			{Name: "PW", IsPassword: true, KeepStoredPassword: true},
+		},
 	})
 	if err != nil {
 		t.Fatalf("Update: %v", err)
@@ -561,5 +573,332 @@ func TestHostService_Get_NotFound(t *testing.T) {
 	}
 	if apiErr.HTTPStatus != 404 {
 		t.Errorf("APIError.HTTPStatus = %d, want 404", apiErr.HTTPStatus)
+	}
+}
+
+func TestMacro_MarshalJSON(t *testing.T) {
+	tests := []struct {
+		name    string
+		macro   Macro
+		want    string
+		wantErr bool
+	}{
+		{
+			name:  "empty value and description are still sent",
+			macro: Macro{Name: "A"},
+			want:  `{"name":"A","value":"","is_password":false,"description":""}`,
+		},
+		{
+			name:  "all fields",
+			macro: Macro{Name: "B", Value: "v", IsPassword: true, Description: "d"},
+			want:  `{"name":"B","value":"v","is_password":true,"description":"d"}`,
+		},
+		{
+			name:  "keep stored password sends null",
+			macro: Macro{Name: "PW", IsPassword: true, KeepStoredPassword: true, Description: "d"},
+			want:  `{"name":"PW","value":null,"is_password":true,"description":"d"}`,
+		},
+		{
+			name:    "keep without IsPassword is an error",
+			macro:   Macro{Name: "PW", KeepStoredPassword: true},
+			wantErr: true,
+		},
+		{
+			name:    "keep with a value is an error",
+			macro:   Macro{Name: "PW", IsPassword: true, KeepStoredPassword: true, Value: "x"},
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := json.Marshal(tt.macro)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("Marshal = %s, want an error", got)
+				}
+				if !strings.Contains(err.Error(), `"PW"`) {
+					t.Errorf("error %q does not name the macro", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Marshal: %v", err)
+			}
+			if string(got) != tt.want {
+				t.Errorf("Marshal = %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMacroConverters_ToMacro(t *testing.T) {
+	val := "80"
+	empty := ""
+	tests := []struct {
+		name string
+		got  Macro
+		want Macro
+	}{
+		{
+			name: "host password with nil value keeps the stored password",
+			got:  HostMacro{ID: 1, Name: "PW", IsPassword: true, Description: "d"}.ToMacro(),
+			want: Macro{Name: "PW", IsPassword: true, Description: "d", KeepStoredPassword: true},
+		},
+		{
+			name: "host plain copies the value",
+			got:  HostMacro{ID: 2, Name: "WARN", Value: &val, Description: "w"}.ToMacro(),
+			want: Macro{Name: "WARN", Value: "80", Description: "w"},
+		},
+		{
+			name: "host plain with nil value becomes empty",
+			got:  HostMacro{Name: "X"}.ToMacro(),
+			want: Macro{Name: "X"},
+		},
+		{
+			name: "host password with a non-nil value copies it",
+			got:  HostMacro{Name: "PW", IsPassword: true, Value: &empty}.ToMacro(),
+			want: Macro{Name: "PW", IsPassword: true},
+		},
+		{
+			name: "service password with nil value keeps the stored password",
+			got:  ServiceMacro{Name: "PW", IsPassword: true}.ToMacro(),
+			want: Macro{Name: "PW", IsPassword: true, KeepStoredPassword: true},
+		},
+		{
+			name: "service plain copies the value",
+			got:  ServiceMacro{Name: "WARN", Value: &val}.ToMacro(),
+			want: Macro{Name: "WARN", Value: "80"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.got != tt.want {
+				t.Errorf("ToMacro = %+v, want %+v", tt.got, tt.want)
+			}
+		})
+	}
+}
+
+// templateFixture describes one host template served by newResolveMux.
+type templateFixture struct {
+	macros  []map[string]any
+	parents []int
+}
+
+// macroFx builds a macro fixture; a nil value models a masked password.
+func macroFx(name string, value any, password bool) map[string]any {
+	return map[string]any{"name": name, "value": value, "is_password": password, "description": nil}
+}
+
+// newResolveMux serves host 1 (direct macros hostMacros, templates hostTpls)
+// and the given templates. The returned counts map records GETs per template
+// id and is guarded by the returned mutex.
+func newResolveMux(t *testing.T, hostMacros []map[string]any, hostTpls []int, tpls map[int]templateFixture) (*Client, map[int]int, *sync.Mutex) {
+	t.Helper()
+	mux, c := newTestMux(t)
+	var mu sync.Mutex
+	counts := map[int]int{}
+	refs := func(ids []int) []map[string]any {
+		out := make([]map[string]any, 0, len(ids))
+		for _, id := range ids {
+			out = append(out, map[string]any{"id": id, "name": fmt.Sprintf("tpl-%d", id)})
+		}
+		return out
+	}
+	mux.HandleFunc("GET /centreon/api/latest/configuration/hosts/1", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"id": 1, "name": "host-1", "macros": hostMacros, "templates": refs(hostTpls),
+		})
+	})
+	mux.HandleFunc("GET /centreon/api/latest/configuration/hosts/templates/{id}", func(w http.ResponseWriter, r *http.Request) {
+		var id int
+		if _, err := fmt.Sscanf(r.PathValue("id"), "%d", &id); err != nil {
+			t.Errorf("bad template id %q", r.PathValue("id"))
+		}
+		mu.Lock()
+		counts[id]++
+		mu.Unlock()
+		fx, ok := tpls[id]
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]any{"code": 0, "message": "No route found for \"GET /x\""})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"id": id, "name": fmt.Sprintf("tpl-%d", id), "macros": fx.macros, "templates": refs(fx.parents),
+		})
+	})
+	return c, counts, &mu
+}
+
+// effectiveSummary renders each entry as name@source[!] (inherited flag as
+// "i"), with a "(pw)" suffix for a password macro, for exact-sequence asserts.
+func effectiveSummary(eff []EffectiveMacro) []string {
+	out := make([]string, 0, len(eff))
+	for _, e := range eff {
+		s := fmt.Sprintf("%s@%d", e.Name, e.Source.ID)
+		if e.Inherited {
+			s += "i"
+		}
+		if e.IsPassword {
+			s += "(pw)"
+			if e.Value != nil {
+				s += "!value"
+			}
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func TestHostService_ResolveMacros_Order(t *testing.T) {
+	tpls := map[int]templateFixture{
+		10: {macros: []map[string]any{macroFx("X", "t10", false), macroFx("y", "t10", false)}, parents: []int{30}},
+		20: {macros: []map[string]any{macroFx("Y", "t20", false), macroFx("W", "t20", false), macroFx("P", nil, true)}, parents: []int{30, 40}},
+		30: {macros: []map[string]any{macroFx("Y", "t30", false), macroFx("Z", "t30", false)}},
+		40: {macros: []map[string]any{macroFx("V", "t40", false)}},
+	}
+	tests := []struct {
+		name     string
+		hostTpls []int
+		want     []string
+	}{
+		{
+			name:     "pre-order over templates in attach order",
+			hostTpls: []int{10, 20},
+			want:     []string{"X@1", "y@10i", "Z@30i", "W@20i", "P@20i(pw)", "V@40i"},
+		},
+		{
+			name:     "attach order decides",
+			hostTpls: []int{20, 10},
+			want:     []string{"X@1", "Y@20i", "W@20i", "P@20i(pw)", "Z@30i", "V@40i"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, counts, mu := newResolveMux(t, []map[string]any{macroFx("X", "host", false)}, tt.hostTpls, tpls)
+			eff, err := c.Hosts.ResolveMacros(t.Context(), 1)
+			if err != nil {
+				t.Fatalf("ResolveMacros: %v", err)
+			}
+			got := effectiveSummary(eff)
+			if fmt.Sprint(got) != fmt.Sprint(tt.want) {
+				t.Errorf("effective = %v, want %v", got, tt.want)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if counts[30] != 1 {
+				t.Errorf("template 30 fetched %d times, want 1", counts[30])
+			}
+			if eff[0].Inherited || eff[0].Source.Name != "host-1" {
+				t.Errorf("direct macro = %+v, want not inherited, source host-1", eff[0])
+			}
+		})
+	}
+}
+
+func TestHostService_ResolveMacros_PasswordValueIsNil(t *testing.T) {
+	c, _, _ := newResolveMux(t,
+		[]map[string]any{macroFx("DPW", nil, true), macroFx("PLAIN", "v", false)}, nil, nil)
+	eff, err := c.Hosts.ResolveMacros(t.Context(), 1)
+	if err != nil {
+		t.Fatalf("ResolveMacros: %v", err)
+	}
+	if len(eff) != 2 || eff[0].Value != nil || !eff[0].IsPassword {
+		t.Fatalf("eff = %+v, want a nil-valued password first", eff)
+	}
+	if eff[1].Value == nil || *eff[1].Value != "v" {
+		t.Errorf("plain value = %v, want v", eff[1].Value)
+	}
+}
+
+func TestHostService_ResolveMacros_NoMacrosIsNonNil(t *testing.T) {
+	c, _, _ := newResolveMux(t, nil, nil, nil)
+	eff, err := c.Hosts.ResolveMacros(t.Context(), 1)
+	if err != nil {
+		t.Fatalf("ResolveMacros: %v", err)
+	}
+	if eff == nil || len(eff) != 0 {
+		t.Errorf("eff = %#v, want an empty non-nil slice", eff)
+	}
+}
+
+// chainFixtures returns templates 1..n where each template i has parent i+1.
+func chainFixtures(n int) map[int]templateFixture {
+	tpls := make(map[int]templateFixture, n)
+	for i := 1; i <= n; i++ {
+		fx := templateFixture{macros: []map[string]any{macroFx(fmt.Sprintf("M%d", i), "v", false)}}
+		if i < n {
+			fx.parents = []int{i + 1}
+		}
+		tpls[i] = fx
+	}
+	return tpls
+}
+
+func TestHostService_ResolveMacros_CycleTerminates(t *testing.T) {
+	tpls := map[int]templateFixture{
+		10: {macros: []map[string]any{macroFx("A", "v", false)}, parents: []int{20}},
+		20: {macros: []map[string]any{macroFx("B", "v", false)}, parents: []int{10}},
+	}
+	c, counts, mu := newResolveMux(t, nil, []int{10}, tpls)
+	eff, err := c.Hosts.ResolveMacros(t.Context(), 1)
+	if err != nil {
+		t.Fatalf("ResolveMacros: %v", err)
+	}
+	if got := effectiveSummary(eff); fmt.Sprint(got) != fmt.Sprint([]string{"A@10i", "B@20i"}) {
+		t.Errorf("effective = %v", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if counts[10] != 1 || counts[20] != 1 {
+		t.Errorf("fetch counts = %v, want one each", counts)
+	}
+}
+
+func TestHostService_ResolveMacros_DepthLimit(t *testing.T) {
+	tests := []struct {
+		name    string
+		depth   int
+		wantErr bool
+	}{
+		{"chain at the maximum depth resolves", maxTemplateDepth, false},
+		{"chain deeper than the maximum fails", maxTemplateDepth + 1, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, _, _ := newResolveMux(t, nil, []int{1}, chainFixtures(tt.depth))
+			eff, err := c.Hosts.ResolveMacros(t.Context(), 1)
+			if errors.Is(err, ErrTemplateChainTooDeep) != tt.wantErr {
+				t.Fatalf("err = %v, want too-deep = %v", err, tt.wantErr)
+			}
+			if !tt.wantErr && len(eff) != tt.depth {
+				t.Errorf("len(eff) = %d, want %d", len(eff), tt.depth)
+			}
+		})
+	}
+}
+
+func TestHostService_ResolveMacros_TemplateRouteMissing(t *testing.T) {
+	c, _, _ := newResolveMux(t, nil, []int{10}, map[int]templateFixture{})
+	_, err := c.Hosts.ResolveMacros(t.Context(), 1)
+	if err == nil {
+		t.Fatal("ResolveMacros returned nil error")
+	}
+	if !IsRouteNotFound(err) {
+		t.Errorf("IsRouteNotFound(%v) = false, want true", err)
+	}
+	if !strings.Contains(err.Error(), "get host template 10") {
+		t.Errorf("error %q does not name the failing template", err)
+	}
+}
+
+func TestHostService_ResolveMacros_HostGetFailure(t *testing.T) {
+	mux, c := newTestMux(t)
+	mux.HandleFunc("GET /centreon/api/latest/configuration/hosts/1", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusNotFound, map[string]any{"code": 0, "message": "No route found for \"GET /x\""})
+	})
+	_, err := c.Hosts.ResolveMacros(t.Context(), 1)
+	if !IsRouteNotFound(err) {
+		t.Errorf("err = %v, want a route-not-found APIError", err)
 	}
 }

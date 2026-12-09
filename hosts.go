@@ -2,16 +2,54 @@ package centreon
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"iter"
+	"strings"
 )
 
-// Macro represents a custom host or service macro.
+// Macro represents a custom host or service macro in a create or update
+// request.
+//
+// Marshaling always emits all four keys (name, value, is_password,
+// description), because Centreon's request schemas require them: an empty Value
+// or Description is sent as "", not omitted. When KeepStoredPassword is set,
+// value is emitted as null instead, which tells Centreon to keep the password
+// already stored for the macro with this name. That is valid only together with
+// IsPassword and an empty Value; any other combination makes marshaling fail.
 type Macro struct {
 	Name        string `json:"name"`
-	Value       string `json:"value,omitzero"`
+	Value       string `json:"value"`
 	IsPassword  bool   `json:"is_password"`
-	Description string `json:"description,omitzero"`
+	Description string `json:"description"`
+
+	// KeepStoredPassword sends "value": null so Centreon keeps the stored
+	// password of the macro with this name. Use it for password macros that are
+	// read back with a nil Value (see HostMacro.ToMacro); a password macro with
+	// a new secret sets Value instead.
+	KeepStoredPassword bool `json:"-"`
+}
+
+// MarshalJSON emits name, value, is_password and description, with value null
+// when KeepStoredPassword is set. It returns an error when KeepStoredPassword is
+// combined with IsPassword false or a non-empty Value, so a misuse fails loudly
+// instead of silently sending an empty value or dropping the given one.
+func (m Macro) MarshalJSON() ([]byte, error) {
+	var value *string
+	if m.KeepStoredPassword {
+		if !m.IsPassword || m.Value != "" {
+			return nil, fmt.Errorf("centreon: macro %q: KeepStoredPassword requires IsPassword true and an empty Value", m.Name)
+		}
+	} else {
+		value = &m.Value
+	}
+	return json.Marshal(struct {
+		Name        string  `json:"name"`
+		Value       *string `json:"value"`
+		IsPassword  bool    `json:"is_password"`
+		Description string  `json:"description"`
+	}{m.Name, value, m.IsPassword, m.Description})
 }
 
 // HostMacro is a custom macro as returned by HostService.Get
@@ -23,6 +61,27 @@ type HostMacro struct {
 	Value       *string `json:"value"`
 	IsPassword  bool    `json:"is_password"`
 	Description string  `json:"description,omitzero"`
+}
+
+// ToMacro converts a macro read from the API into a request Macro for a
+// read-modify-write update. A password macro (whose Value is nil because the
+// API masks it) becomes a Macro with KeepStoredPassword set, so resending it
+// does not overwrite the stored secret. Any other macro copies its Value, using
+// "" when it is nil.
+func (m HostMacro) ToMacro() Macro {
+	return toMacro(m.Name, m.Value, m.IsPassword, m.Description)
+}
+
+// toMacro is the shared body of HostMacro.ToMacro and ServiceMacro.ToMacro.
+func toMacro(name string, value *string, isPassword bool, description string) Macro {
+	out := Macro{Name: name, IsPassword: isPassword, Description: description}
+	switch {
+	case value != nil:
+		out.Value = *value
+	case isPassword:
+		out.KeepStoredPassword = true
+	}
+	return out
 }
 
 // NamedRef is a lightweight reference to a named Centreon resource.
@@ -231,8 +290,40 @@ type UpdateHostRequest struct {
 	Templates                 *[]int    `json:"templates,omitempty"`
 	Groups                    *[]int    `json:"groups,omitempty"`
 	Categories                *[]int    `json:"categories,omitempty"`
-	Macros                    *[]Macro  `json:"macros,omitempty"`
+	// Macros replaces the full set of macros defined directly on the host:
+	// a direct macro missing from the list is deleted
+	// (MacroDifference.php:100-106 in Centreon's src/Core/Macro/Domain/Model).
+	// Centreon also drops a sent macro whose name, value and password flag equal
+	// the inherited one, and a non-password macro with an empty value that the
+	// check command defines (same file, :130 and :143, :189-199). Send password
+	// macros you are not changing with KeepStoredPassword (see
+	// HostMacro.ToMacro). Leave Macros nil to keep the current macros untouched.
+	Macros *[]Macro `json:"macros,omitempty"`
 }
+
+// EffectiveMacro is one macro in the effective set of a host, as returned by
+// HostService.ResolveMacros.
+type EffectiveMacro struct {
+	Name string `json:"name"`
+	// Value is nil for a password macro, because the API masks password values
+	// on read.
+	Value       *string `json:"value"`
+	IsPassword  bool    `json:"is_password"`
+	Description string  `json:"description,omitzero"`
+	// Inherited is false for a macro defined directly on the host.
+	Inherited bool `json:"inherited"`
+	// Source is the host itself when Inherited is false, else the template that
+	// owns the winning definition.
+	Source NamedRef `json:"source"`
+}
+
+// ErrTemplateChainTooDeep is returned by HostService.ResolveMacros when a host
+// template chain is deeper than the resolver's limit of 32 levels.
+var ErrTemplateChainTooDeep = errors.New("centreon: host template chain exceeds the maximum depth")
+
+// maxTemplateDepth is the deepest template level ResolveMacros follows. The
+// host's own templates are level 1.
+const maxTemplateDepth = 32
 
 // HostService provides host configuration operations.
 type HostService struct {
@@ -291,4 +382,100 @@ func (s *HostService) Update(ctx context.Context, id int, req *UpdateHostRequest
 // Delete deletes a host by ID.
 func (s *HostService) Delete(ctx context.Context, id int) error {
 	return s.client.delete(ctx, fmt.Sprintf("/configuration/hosts/%d", id))
+}
+
+// ResolveMacros returns the effective custom macros of a host: the macros
+// defined directly on it first (Inherited false, in the order the API returns
+// them), then the macros it inherits from its templates.
+//
+// Templates are walked depth first in pre-order, in the order the API lists
+// them (HostDetail.Templates, HostTemplateDetail.Templates), and the first
+// definition of a name wins, with names compared upper-cased. A template
+// reached twice is expanded only at its first visit, so a diamond or a cycle
+// does not loop. This mirrors Centreon's InheritanceManager::findInheritanceLine
+// (src/Core/Host/Application/InheritanceManager.php:47-65), which sorts parents
+// by their order and recurses in pre-order, and Macro::resolveInheritance
+// (src/Core/Macro/Domain/Model/Macro.php:158-182), where the first owner along
+// that line wins. That match comes from reading the code and is NOT MEASURED
+// against a live server, nor is the order of templates with equal order values.
+// An inherited macro shadowed by a macro of the same name that comes earlier is
+// omitted. Command macros are not included.
+//
+// A password macro has a nil Value: the API masks it on read, and the resolver
+// never tries to recover it.
+//
+// The call costs one GET for the host plus one per distinct template, run one
+// after another. It needs the per-host and per-template detail routes: on a
+// Centreon that lacks them the returned error satisfies IsRouteNotFound. A
+// failing template GET is wrapped (with %w) and names the template. A chain
+// deeper than 32 levels fails with ErrTemplateChainTooDeep rather than being
+// truncated, since a truncated result would misattribute macros.
+func (s *HostService) ResolveMacros(ctx context.Context, id int) ([]EffectiveMacro, error) {
+	host, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	r := &macroResolver{
+		svc:     s,
+		hostID:  host.ID,
+		seen:    make(map[string]bool, len(host.Macros)),
+		visited: map[int]bool{},
+		out:     make([]EffectiveMacro, 0, len(host.Macros)),
+	}
+	self := NamedRef{ID: host.ID, Name: host.Name}
+	r.add(host.Macros, self, false)
+	if err := r.walk(ctx, host.Templates, 1); err != nil {
+		return nil, err
+	}
+	return r.out, nil
+}
+
+// macroResolver holds the state of one ResolveMacros call.
+type macroResolver struct {
+	svc     *HostService
+	hostID  int
+	seen    map[string]bool // upper-cased macro names already owned
+	visited map[int]bool    // template ids already expanded
+	out     []EffectiveMacro
+}
+
+// add appends every macro whose upper-cased name is not owned yet.
+func (r *macroResolver) add(macros []HostMacro, src NamedRef, inherited bool) {
+	for _, m := range macros {
+		key := strings.ToUpper(m.Name)
+		if r.seen[key] {
+			continue
+		}
+		r.seen[key] = true
+		r.out = append(r.out, EffectiveMacro{
+			Name:        m.Name,
+			Value:       m.Value,
+			IsPassword:  m.IsPassword,
+			Description: m.Description,
+			Inherited:   inherited,
+			Source:      src,
+		})
+	}
+}
+
+// walk expands parents in slice order, each one before the next sibling.
+func (r *macroResolver) walk(ctx context.Context, parents []NamedRef, depth int) error {
+	for _, p := range parents {
+		if r.visited[p.ID] {
+			continue
+		}
+		r.visited[p.ID] = true
+		if depth > maxTemplateDepth {
+			return fmt.Errorf("centreon: resolve macros for host %d: %w", r.hostID, ErrTemplateChainTooDeep)
+		}
+		tpl, err := r.svc.client.HostTemplates.Get(ctx, p.ID)
+		if err != nil {
+			return fmt.Errorf("centreon: resolve macros for host %d: get host template %d: %w", r.hostID, p.ID, err)
+		}
+		r.add(tpl.Macros, NamedRef{ID: tpl.ID, Name: tpl.Name}, true)
+		if err := r.walk(ctx, tpl.Templates, depth+1); err != nil {
+			return err
+		}
+	}
+	return nil
 }
