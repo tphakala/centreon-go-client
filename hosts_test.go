@@ -798,6 +798,39 @@ func TestHostService_ResolveMacros_Order(t *testing.T) {
 	}
 }
 
+func TestHostService_ResolveMacros_CarriesFields(t *testing.T) {
+	direct := macroFx("DIRECT", "dv", false)
+	direct["description"] = "host-desc"
+	inherited := macroFx("INH", "iv", false)
+	inherited["description"] = "tpl-desc"
+	tpls := map[int]templateFixture{10: {macros: []map[string]any{inherited}}}
+	c, _, _ := newResolveMux(t, []map[string]any{direct}, []int{10}, tpls)
+
+	eff, err := c.Hosts.ResolveMacros(t.Context(), 1)
+	if err != nil {
+		t.Fatalf("ResolveMacros: %v", err)
+	}
+	if len(eff) != 2 {
+		t.Fatalf("len(eff) = %d, want 2", len(eff))
+	}
+	tests := []struct {
+		idx       int
+		desc      string
+		inherited bool
+		source    NamedRef
+	}{
+		{0, "host-desc", false, NamedRef{ID: 1, Name: "host-1"}},
+		{1, "tpl-desc", true, NamedRef{ID: 10, Name: "tpl-10"}},
+	}
+	for _, tt := range tests {
+		got := eff[tt.idx]
+		if got.Description != tt.desc || got.Inherited != tt.inherited || got.Source != tt.source {
+			t.Errorf("eff[%d] = {Description:%q Inherited:%v Source:%+v}, want {Description:%q Inherited:%v Source:%+v}",
+				tt.idx, got.Description, got.Inherited, got.Source, tt.desc, tt.inherited, tt.source)
+		}
+	}
+}
+
 func TestHostService_ResolveMacros_PasswordValueIsNil(t *testing.T) {
 	c, _, _ := newResolveMux(t,
 		[]map[string]any{macroFx("DPW", nil, true), macroFx("PLAIN", "v", false)}, nil, nil)
