@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -711,8 +713,8 @@ func newResolveMux(t *testing.T, hostMacros []map[string]any, hostTpls []int, tp
 		})
 	})
 	mux.HandleFunc("GET /centreon/api/latest/configuration/hosts/templates/{id}", func(w http.ResponseWriter, r *http.Request) {
-		var id int
-		if _, err := fmt.Sscanf(r.PathValue("id"), "%d", &id); err != nil {
+		id, err := strconv.Atoi(r.PathValue("id"))
+		if err != nil {
 			t.Errorf("bad template id %q", r.PathValue("id"))
 		}
 		mu.Lock()
@@ -781,7 +783,7 @@ func TestHostService_ResolveMacros_Order(t *testing.T) {
 				t.Fatalf("ResolveMacros: %v", err)
 			}
 			got := effectiveSummary(eff)
-			if fmt.Sprint(got) != fmt.Sprint(tt.want) {
+			if !slices.Equal(got, tt.want) {
 				t.Errorf("effective = %v, want %v", got, tt.want)
 			}
 			mu.Lock()
@@ -845,7 +847,7 @@ func TestHostService_ResolveMacros_CycleTerminates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveMacros: %v", err)
 	}
-	if got := effectiveSummary(eff); fmt.Sprint(got) != fmt.Sprint([]string{"A@10i", "B@20i"}) {
+	if got := effectiveSummary(eff); !slices.Equal(got, []string{"A@10i", "B@20i"}) {
 		t.Errorf("effective = %v", got)
 	}
 	mu.Lock()
