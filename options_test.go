@@ -6,6 +6,9 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
+	"sync/atomic"
 	"testing"
 )
 
@@ -186,6 +189,112 @@ func TestAll_TwoPages(t *testing.T) {
 	}
 	if callCount != 2 {
 		t.Errorf("handler called %d times, want 2", callCount)
+	}
+}
+
+// pagedItem is the element type the empty-page tests list.
+type pagedItem struct {
+	ID int `json:"id"`
+}
+
+// serveInflatedTotal registers a list handler that answers each page from
+// pages (missing pages are empty) with meta.total fixed at 100000. It fails
+// the test and answers 500 once more than maxCalls requests arrive, so a
+// regressed iterator stops quickly instead of walking total/limit pages.
+func serveInflatedTotal(t *testing.T, mux *http.ServeMux, pages map[int][]pagedItem, metaLimit, maxCalls int) *atomic.Int32 {
+	t.Helper()
+	var calls atomic.Int32
+	mux.HandleFunc("GET /centreon/api/latest/items", func(w http.ResponseWriter, r *http.Request) {
+		n := int(calls.Add(1))
+		if n > maxCalls {
+			t.Errorf("request %d: iterator kept paging past an empty page", n)
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"message": "stop"})
+			return
+		}
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		page = max(page, 1)
+		result := pages[page]
+		if result == nil {
+			result = []pagedItem{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"result": result,
+			"meta":   map[string]any{"page": page, "limit": metaLimit, "total": 100000},
+		})
+	})
+	return &calls
+}
+
+// collectIDs drains all over the test list endpoint and fails the test on any iterator error.
+func collectIDs(t *testing.T, c *Client, opts []ListOption) []int {
+	t.Helper()
+	listFn := func(ctx context.Context, opts ...ListOption) (*ListResponse[pagedItem], error) {
+		var resp ListResponse[pagedItem]
+		if err := c.list(ctx, "/items", opts, &resp); err != nil {
+			return nil, err
+		}
+		return &resp, nil
+	}
+	var ids []int
+	for ptr, err := range all(t.Context(), listFn, opts) {
+		if err != nil {
+			t.Fatalf("all: %v", err)
+		}
+		ids = append(ids, ptr.ID)
+	}
+	return ids
+}
+
+// TestAll_EmptyPageStops pins that an empty page ends iteration even when
+// meta.total says more items remain.
+func TestAll_EmptyPageStops(t *testing.T) {
+	tests := []struct {
+		name      string
+		opts      []ListOption
+		pages     map[int][]pagedItem
+		metaLimit int
+		wantIDs   []int
+		wantCalls int
+	}{
+		{
+			name:      "first page empty, user limit",
+			opts:      []ListOption{WithLimit(50)},
+			metaLimit: 50,
+			wantCalls: 1,
+		},
+		{
+			name:      "first page empty, server limit only",
+			metaLimit: 10,
+			wantCalls: 1,
+		},
+		{
+			name:      "first page empty, no limit anywhere",
+			wantCalls: 1,
+		},
+		{
+			name:      "full page then empty page",
+			opts:      []ListOption{WithLimit(2)},
+			pages:     map[int][]pagedItem{1: {{ID: 1}, {ID: 2}}},
+			metaLimit: 2,
+			wantIDs:   []int{1, 2},
+			wantCalls: 2,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mux, c := newTestMux(t)
+			calls := serveInflatedTotal(t, mux, tt.pages, tt.metaLimit, tt.wantCalls+2)
+
+			got := collectIDs(t, c, tt.opts)
+
+			wantInt(t, "handler calls", int(calls.Load()), tt.wantCalls)
+			if !slices.Equal(got, tt.wantIDs) {
+				t.Errorf("collected %v, want %v", got, tt.wantIDs)
+			}
+		})
 	}
 }
 
