@@ -398,10 +398,11 @@ func (s *HostService) Delete(ctx context.Context, id int) error {
 // (src/Core/Host/Application/InheritanceManager.php:47-65) sorts parents by
 // their order and recurses in pre-order, and Macro::resolveInheritance
 // (src/Core/Macro/Domain/Model/Macro.php:158-182) keeps the first owner of each
-// name along that line, comparing names as given rather than upper-cased
-// (Centreon develop branch at 9165df98). That match comes from reading the code
-// and is NOT MEASURED against a live server, nor is the order of templates with
-// equal order values.
+// name along that line, with names upper-cased by the Macro constructor
+// (src/Core/Macro/Domain/Model/Macro.php:66, Centreon develop branch at
+// 9165df98). That match comes from reading the code and is NOT MEASURED against
+// a live server, nor is the order of templates with equal order values, nor is
+// whether non-ASCII names upper-case the same way in Centreon and here.
 // An inherited macro shadowed by a macro of the same name that comes earlier is
 // omitted. Command macros are not included.
 //

@@ -276,9 +276,11 @@ func (s *ServiceService) Get(ctx context.Context, id int) (*ServiceDetail, error
 // src/Core/Service/Domain/Model/ServiceInheritance.php:70-84, called from
 // src/Core/Service/Application/UseCase/PartialUpdateService/PartialUpdateService.php:577-580),
 // and Macro::resolveInheritance (src/Core/Macro/Domain/Model/Macro.php:158-182)
-// keeps the first owner of each name along it, comparing names as given rather
-// than upper-cased (Centreon develop branch at 9165df98). That match comes from
-// reading the code and is NOT MEASURED against a live server.
+// keeps the first owner of each name along it, with names upper-cased by the
+// Macro constructor (src/Core/Macro/Domain/Model/Macro.php:66, Centreon develop
+// branch at 9165df98). That match comes from reading the code and is NOT
+// MEASURED against a live server, nor is whether non-ASCII names upper-case the
+// same way in Centreon and here.
 //
 // The result holds $_SERVICE*$ macros only. A check command can also use the
 // $_HOST*$ macros of the service's host; get those with
