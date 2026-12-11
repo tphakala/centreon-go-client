@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -564,11 +565,9 @@ func TestServiceService_ResolveMacros_CarriesFields(t *testing.T) {
 		{Name: "INH", Value: str("iv"), Description: "tpl-desc", Inherited: true, Source: NamedRef{ID: 10, Name: "tpl-10"}},
 		{Name: "TPW", IsPassword: true, Inherited: true, Source: NamedRef{ID: 10, Name: "tpl-10"}},
 	}
-	if !slices.EqualFunc(eff, want, func(a, b EffectiveMacro) bool {
-		return a.Name == b.Name && a.IsPassword == b.IsPassword && a.Description == b.Description &&
-			a.Inherited == b.Inherited && a.Source == b.Source &&
-			(a.Value == nil) == (b.Value == nil) && (a.Value == nil || *a.Value == *b.Value)
-	}) {
+	// reflect.DeepEqual dereferences Value, so a nil password value differs from
+	// an empty string.
+	if !reflect.DeepEqual(eff, want) {
 		t.Errorf("effective = %+v, want %+v", eff, want)
 	}
 }
