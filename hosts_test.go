@@ -681,7 +681,9 @@ func TestMacroConverters_ToMacro(t *testing.T) {
 	}
 }
 
-// templateFixture describes one host template served by newResolveMux.
+// templateFixture describes one host or service template served by
+// newResolveMux or newServiceResolveMux; a service template uses at most one
+// parent.
 type templateFixture struct {
 	macros  []map[string]any
 	parents []int
@@ -698,8 +700,6 @@ func macroFx(name string, value any, password bool) map[string]any {
 func newResolveMux(t *testing.T, hostMacros []map[string]any, hostTpls []int, tpls map[int]templateFixture) (*Client, map[int]int, *sync.Mutex) {
 	t.Helper()
 	mux, c := newTestMux(t)
-	var mu sync.Mutex
-	counts := map[int]int{}
 	refs := func(ids []int) []map[string]any {
 		out := make([]map[string]any, 0, len(ids))
 		for _, id := range ids {
@@ -712,7 +712,22 @@ func newResolveMux(t *testing.T, hostMacros []map[string]any, hostTpls []int, tp
 			"id": 1, "name": "host-1", "macros": hostMacros, "templates": refs(hostTpls),
 		})
 	})
-	mux.HandleFunc("GET /centreon/api/latest/configuration/hosts/templates/{id}", func(w http.ResponseWriter, r *http.Request) {
+	counts, mu := serveTemplateFixtures(t, mux, "GET /centreon/api/latest/configuration/hosts/templates/{id}", tpls,
+		func(fx templateFixture) (string, any) { return "templates", refs(fx.parents) })
+	return c, counts, mu
+}
+
+// serveTemplateFixtures registers pattern (ending in {id}) to serve tpls, each
+// as id, name tpl-<id>, macros, and the parent key and value from parent. An
+// unknown id gets a route-not-found 404. The returned counts map records GETs
+// per template id and is guarded by the returned mutex.
+func serveTemplateFixtures(t *testing.T, mux *http.ServeMux, pattern string, tpls map[int]templateFixture,
+	parent func(templateFixture) (string, any),
+) (map[int]int, *sync.Mutex) {
+	t.Helper()
+	var mu sync.Mutex
+	counts := map[int]int{}
+	mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.Atoi(r.PathValue("id"))
 		if err != nil {
 			t.Errorf("bad template id %q", r.PathValue("id"))
@@ -725,11 +740,12 @@ func newResolveMux(t *testing.T, hostMacros []map[string]any, hostTpls []int, tp
 			writeJSON(w, http.StatusNotFound, map[string]any{"code": 0, "message": "No route found for \"GET /x\""})
 			return
 		}
+		key, val := parent(fx)
 		writeJSON(w, http.StatusOK, map[string]any{
-			"id": id, "name": fmt.Sprintf("tpl-%d", id), "macros": fx.macros, "templates": refs(fx.parents),
+			"id": id, "name": fmt.Sprintf("tpl-%d", id), "macros": fx.macros, key: val,
 		})
 	})
-	return c, counts, &mu
+	return counts, &mu
 }
 
 // effectiveSummary renders each entry as name@source[!] (inherited flag as

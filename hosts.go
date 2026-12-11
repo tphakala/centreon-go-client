@@ -302,8 +302,8 @@ type UpdateHostRequest struct {
 	Macros *[]Macro `json:"macros,omitempty"`
 }
 
-// EffectiveMacro is one macro in the effective set of a host, as returned by
-// HostService.ResolveMacros.
+// EffectiveMacro is one macro in the effective set of a host or a service, as
+// returned by HostService.ResolveMacros and ServiceService.ResolveMacros.
 type EffectiveMacro struct {
 	Name string `json:"name"`
 	// Value is nil for a password macro, because the API masks password values
@@ -311,19 +311,20 @@ type EffectiveMacro struct {
 	Value       *string `json:"value"`
 	IsPassword  bool    `json:"is_password"`
 	Description string  `json:"description,omitzero"`
-	// Inherited is false for a macro defined directly on the host.
+	// Inherited is false for a macro defined directly on the host or service.
 	Inherited bool `json:"inherited"`
-	// Source is the host itself when Inherited is false, else the template that
-	// owns the winning definition.
+	// Source is the host or service itself when Inherited is false, else the
+	// template that owns the winning definition.
 	Source NamedRef `json:"source"`
 }
 
-// ErrTemplateChainTooDeep is returned by HostService.ResolveMacros when a host
-// template chain is deeper than the resolver's limit of 32 levels.
-var ErrTemplateChainTooDeep = errors.New("centreon: host template chain exceeds the maximum depth")
+// ErrTemplateChainTooDeep is returned by HostService.ResolveMacros and
+// ServiceService.ResolveMacros when a template chain is deeper than the
+// resolver's limit of 32 levels.
+var ErrTemplateChainTooDeep = errors.New("centreon: template chain exceeds the maximum depth")
 
 // maxTemplateDepth is the deepest template level ResolveMacros follows. The
-// host's own templates are level 1.
+// templates of the host or service itself are level 1.
 const maxTemplateDepth = 32
 
 // HostService provides host configuration operations.
@@ -393,13 +394,15 @@ func (s *HostService) Delete(ctx context.Context, id int) error {
 // them (HostDetail.Templates, HostTemplateDetail.Templates), and the first
 // definition of a name wins, with names compared upper-cased. A template
 // reached twice is expanded only at its first visit, so a diamond or a cycle
-// does not loop. This mirrors Centreon's InheritanceManager::findInheritanceLine
-// (src/Core/Host/Application/InheritanceManager.php:47-65), which sorts parents
-// by their order and recurses in pre-order, and Macro::resolveInheritance
-// (src/Core/Macro/Domain/Model/Macro.php:158-182), where the first owner along
-// that line wins (Centreon develop branch at 9165df98). That match comes from
-// reading the code and is NOT MEASURED
-// against a live server, nor is the order of templates with equal order values.
+// does not loop. Centreon's InheritanceManager::findInheritanceLine
+// (src/Core/Host/Application/InheritanceManager.php:47-65) sorts parents by
+// their order and recurses in pre-order, and Macro::resolveInheritance
+// (src/Core/Macro/Domain/Model/Macro.php:158-182) keeps the first owner of each
+// name along that line, with names upper-cased by the Macro constructor
+// (src/Core/Macro/Domain/Model/Macro.php:66, Centreon develop branch at
+// 9165df98). That match comes from reading the code and is NOT MEASURED against
+// a live server, nor is the order of templates with equal order values, nor is
+// whether non-ASCII names upper-case the same way in Centreon and here.
 // An inherited macro shadowed by a macro of the same name that comes earlier is
 // omitted. Command macros are not included.
 //
@@ -420,44 +423,61 @@ func (s *HostService) ResolveMacros(ctx context.Context, id int) ([]EffectiveMac
 	r := &macroResolver{
 		svc:     s,
 		hostID:  host.ID,
-		seen:    make(map[string]bool, len(host.Macros)),
+		set:     newEffectiveMacroSet(len(host.Macros)),
 		visited: map[int]bool{},
-		out:     make([]EffectiveMacro, 0, len(host.Macros)),
 	}
 	self := NamedRef{ID: host.ID, Name: host.Name}
 	r.add(host.Macros, self, false)
 	if err := r.walk(ctx, host.Templates, 1); err != nil {
 		return nil, err
 	}
-	return r.out, nil
+	return r.set.out, nil
 }
 
 // macroResolver holds the state of one ResolveMacros call.
 type macroResolver struct {
 	svc     *HostService
 	hostID  int
-	seen    map[string]bool // upper-cased macro names already owned
-	visited map[int]bool    // template ids already expanded
-	out     []EffectiveMacro
+	set     *effectiveMacroSet
+	visited map[int]bool // template ids already expanded
 }
 
-// add appends every macro whose upper-cased name is not owned yet.
+// add adds every macro to the effective set.
 func (r *macroResolver) add(macros []HostMacro, src NamedRef, inherited bool) {
 	for _, m := range macros {
-		key := strings.ToUpper(m.Name)
-		if r.seen[key] {
-			continue
-		}
-		r.seen[key] = true
-		r.out = append(r.out, EffectiveMacro{
-			Name:        m.Name,
-			Value:       m.Value,
-			IsPassword:  m.IsPassword,
-			Description: m.Description,
-			Inherited:   inherited,
-			Source:      src,
-		})
+		r.set.add(m.Name, m.Value, m.IsPassword, m.Description, src, inherited)
 	}
+}
+
+// effectiveMacroSet collects the effective macros of one ResolveMacros call in
+// the order they are added. The first macro added under a name owns it, with
+// names compared upper-cased.
+type effectiveMacroSet struct {
+	seen map[string]bool // upper-cased macro names already owned
+	out  []EffectiveMacro
+}
+
+// newEffectiveMacroSet returns an empty set sized for n macros. Its out slice
+// is non-nil even when nothing is added.
+func newEffectiveMacroSet(n int) *effectiveMacroSet {
+	return &effectiveMacroSet{seen: make(map[string]bool, n), out: make([]EffectiveMacro, 0, n)}
+}
+
+// add appends the macro unless its upper-cased name is already owned.
+func (e *effectiveMacroSet) add(name string, value *string, isPassword bool, description string, src NamedRef, inherited bool) {
+	key := strings.ToUpper(name)
+	if e.seen[key] {
+		return
+	}
+	e.seen[key] = true
+	e.out = append(e.out, EffectiveMacro{
+		Name:        name,
+		Value:       value,
+		IsPassword:  isPassword,
+		Description: description,
+		Inherited:   inherited,
+		Source:      src,
+	})
 }
 
 // walk expands parents in slice order, each one before the next sibling.

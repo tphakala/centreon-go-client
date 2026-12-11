@@ -126,6 +126,8 @@ err = client.Hosts.Update(ctx, hostID, &centreon.UpdateHostRequest{Macros: &macr
 
 `Hosts.ResolveMacros(ctx, hostID)` returns the effective macros of a host (its own, then those inherited through its templates, first definition wins, each tagged with its source). It costs one GET for the host plus one per distinct template.
 
+`Services.ResolveMacros(ctx, serviceID)` does the same for a service, along its single service template chain, at one GET for the service plus one per template. It returns `$_SERVICE*$` macros only; a check command can also use `$_HOST*$` macros, which come from `Hosts.ResolveMacros` on the service's `HostID`.
+
 ### Platform & Version Gating
 
 `Platform.Versions(ctx)` returns the Centreon web core version plus module and widget versions (`GET /platform/versions`), and `Platform.InstallationStatus(ctx)` returns install and upgrade flags (`GET /platform/installation/status`). These are read-only platform metadata under `/platform`, not `/configuration`.
