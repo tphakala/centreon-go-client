@@ -225,7 +225,7 @@ func serveInflatedTotal(t *testing.T, mux *http.ServeMux, pages map[int][]pagedI
 	return &calls
 }
 
-// collectIDs drains all over the test list endpoint, stopping at the first error.
+// collectIDs drains all over the test list endpoint and fails the test on any iterator error.
 func collectIDs(t *testing.T, c *Client, opts []ListOption) []int {
 	t.Helper()
 	listFn := func(ctx context.Context, opts ...ListOption) (*ListResponse[pagedItem], error) {
@@ -238,7 +238,7 @@ func collectIDs(t *testing.T, c *Client, opts []ListOption) []int {
 	var ids []int
 	for ptr, err := range all(t.Context(), listFn, opts) {
 		if err != nil {
-			break
+			t.Fatalf("all: %v", err)
 		}
 		ids = append(ids, ptr.ID)
 	}
