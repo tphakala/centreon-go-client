@@ -150,17 +150,19 @@ func (c *Client) list(ctx context.Context, path string, opts []ListOption, resul
 	return c.get(ctx, fullPath, result)
 }
 
-// isLastPage determines whether the current page is the final one.
+// isLastPage determines whether the current page is the final one. An empty
+// page is always the last, whatever meta.total says, so a server that reports
+// a large total with empty results cannot keep the iterator paging.
 func isLastPage(page, userLimit int, meta Meta, resultCount int) bool {
+	if resultCount == 0 {
+		return true
+	}
 	pageSize := userLimit
 	if pageSize <= 0 {
 		pageSize = meta.Limit
 	}
 	if pageSize <= 0 {
 		pageSize = resultCount
-	}
-	if pageSize <= 0 {
-		return true
 	}
 	if meta.Total > 0 {
 		return page*pageSize >= meta.Total
