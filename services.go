@@ -260,6 +260,80 @@ func (s *ServiceService) Get(ctx context.Context, id int) (*ServiceDetail, error
 	return &svc, nil
 }
 
+// ResolveMacros returns the effective custom macros of a service: the macros
+// defined directly on it first (Inherited false, in the order the API returns
+// them), then the macros it inherits along its service template chain, nearest
+// template first.
+//
+// A service and each service template have at most one parent template
+// (ServiceDetail.ServiceTemplateID, ServiceTemplateDetail.ServiceTemplateID), so
+// the chain is a single line. The first definition of a name wins, with names
+// compared upper-cased. A template reached twice ends the walk, so a template
+// that names itself or a loop of templates does not loop. An inherited macro
+// shadowed by a macro of the same name that comes earlier is omitted. Centreon
+// builds the same line when it saves a service's macros
+// (ServiceInheritance::createInheritanceLine in
+// src/Core/Service/Domain/Model/ServiceInheritance.php:70-84, called from
+// src/Core/Service/Application/UseCase/PartialUpdateService/PartialUpdateService.php:577-580),
+// and Macro::resolveInheritance (src/Core/Macro/Domain/Model/Macro.php:158-182)
+// keeps the first owner of each name along it, comparing names as given rather
+// than upper-cased (Centreon develop branch at 9165df98). That match comes from
+// reading the code and is NOT MEASURED against a live server.
+//
+// The result holds $_SERVICE*$ macros only. A check command can also use the
+// $_HOST*$ macros of the service's host; get those with
+// HostService.ResolveMacros on ServiceDetail.HostID. Command macros are not
+// included.
+//
+// A password macro has a nil Value: the API masks it on read, and the resolver
+// never tries to recover it.
+//
+// The call costs one GET for the service plus one per template in the chain,
+// run one after another. It needs the per-service and per-service-template
+// detail routes, which Centreon declares for API version 25.10 and later; on a
+// Centreon that lacks them the returned error satisfies IsRouteNotFound. For a
+// user who is not an admin, Centreon looks a service template up within the
+// user's access groups
+// (src/Core/ServiceTemplate/Application/UseCase/GetServiceTemplate/GetServiceTemplate.php:92-101),
+// so a template outside them also fails with a not-found error. A failing
+// template GET is wrapped (with %w) and names the template, and no partial
+// result is returned. A chain deeper than 32 levels fails with
+// ErrTemplateChainTooDeep rather than being truncated, since a truncated result
+// would misattribute macros.
+func (s *ServiceService) ResolveMacros(ctx context.Context, id int) ([]EffectiveMacro, error) {
+	svc, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	set := newEffectiveMacroSet(len(svc.Macros))
+	addServiceMacros(set, svc.Macros, NamedRef{ID: svc.ID, Name: svc.Name}, false)
+	visited := map[int]bool{}
+	for depth, next := 1, svc.ServiceTemplateID; next != nil; depth++ {
+		tplID := *next
+		if visited[tplID] {
+			break
+		}
+		visited[tplID] = true
+		if depth > maxTemplateDepth {
+			return nil, fmt.Errorf("centreon: resolve macros for service %d: %w", svc.ID, ErrTemplateChainTooDeep)
+		}
+		tpl, err := s.client.ServiceTemplates.Get(ctx, tplID)
+		if err != nil {
+			return nil, fmt.Errorf("centreon: resolve macros for service %d: get service template %d: %w", svc.ID, tplID, err)
+		}
+		addServiceMacros(set, tpl.Macros, NamedRef{ID: tpl.ID, Name: tpl.Name}, true)
+		next = tpl.ServiceTemplateID
+	}
+	return set.out, nil
+}
+
+// addServiceMacros adds every macro to set.
+func addServiceMacros(set *effectiveMacroSet, macros []ServiceMacro, src NamedRef, inherited bool) {
+	for _, m := range macros {
+		set.add(m.Name, m.Value, m.IsPassword, m.Description, src, inherited)
+	}
+}
+
 // Create creates a new service and returns its ID.
 func (s *ServiceService) Create(ctx context.Context, req *CreateServiceRequest) (int, error) {
 	var result struct {

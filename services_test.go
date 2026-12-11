@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -401,5 +404,182 @@ func TestServiceService_Get_NotFound(t *testing.T) {
 	}
 	if apiErr.HTTPStatus != 404 {
 		t.Errorf("APIError.HTTPStatus = %d, want 404", apiErr.HTTPStatus)
+	}
+}
+
+// newServiceResolveMux serves service 1 (direct macros svcMacros, service
+// template svcTpl, 0 for none) and the given service templates, each with at
+// most one parent.
+func newServiceResolveMux(t *testing.T, svcMacros []map[string]any, svcTpl int, tpls map[int]templateFixture) (*Client, map[int]int, *sync.Mutex) {
+	t.Helper()
+	for id, fx := range tpls {
+		if len(fx.parents) > 1 {
+			t.Fatalf("service template %d has %d parents, want at most 1", id, len(fx.parents))
+		}
+	}
+	mux, c := newTestMux(t)
+	mux.HandleFunc("GET /centreon/api/latest/configuration/services/1", func(w http.ResponseWriter, _ *http.Request) {
+		var tpl any
+		if svcTpl != 0 {
+			tpl = svcTpl
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"id": 1, "name": "svc-1", "host_id": 42, "macros": svcMacros, "service_template_id": tpl,
+		})
+	})
+	counts, mu := serveTemplateFixtures(t, mux, "GET /centreon/api/latest/configuration/services/templates/{id}", tpls,
+		func(fx templateFixture) (string, any) {
+			if len(fx.parents) == 0 {
+				return "service_template_id", nil
+			}
+			return "service_template_id", fx.parents[0]
+		})
+	return c, counts, mu
+}
+
+func TestServiceService_ResolveMacros_Order(t *testing.T) {
+	tpls := map[int]templateFixture{
+		10: {macros: []map[string]any{macroFx("x", "t10", false), macroFx("Y", "t10", false)}, parents: []int{20}},
+		20: {macros: []map[string]any{macroFx("y", "t20", false), macroFx("Z", "t20", false), macroFx("P", nil, true)}, parents: []int{30}},
+		30: {macros: []map[string]any{macroFx("W", "t30", false)}},
+	}
+	c, counts, mu := newServiceResolveMux(t, []map[string]any{macroFx("X", "svc", false)}, 10, tpls)
+	eff, err := c.Services.ResolveMacros(t.Context(), 1)
+	if err != nil {
+		t.Fatalf("ResolveMacros: %v", err)
+	}
+	want := []string{"X@1", "Y@10i", "Z@20i", "P@20i(pw)", "W@30i"}
+	if got := effectiveSummary(eff); !slices.Equal(got, want) {
+		t.Errorf("effective = %v, want %v", got, want)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, id := range []int{10, 20, 30} {
+		if counts[id] != 1 {
+			t.Errorf("template %d fetched %d times, want 1", id, counts[id])
+		}
+	}
+}
+
+func TestServiceService_ResolveMacros_CycleTerminates(t *testing.T) {
+	tests := []struct {
+		name string
+		tpls map[int]templateFixture
+		want []string
+	}{
+		{"self parent", map[int]templateFixture{
+			10: {macros: []map[string]any{macroFx("A", "v", false)}, parents: []int{10}},
+		}, []string{"A@10i"}},
+		{"two template loop", map[int]templateFixture{
+			10: {macros: []map[string]any{macroFx("A", "v", false)}, parents: []int{20}},
+			20: {macros: []map[string]any{macroFx("B", "v", false)}, parents: []int{10}},
+		}, []string{"A@10i", "B@20i"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, counts, mu := newServiceResolveMux(t, nil, 10, tt.tpls)
+			eff, err := c.Services.ResolveMacros(t.Context(), 1)
+			if err != nil {
+				t.Fatalf("ResolveMacros: %v", err)
+			}
+			if got := effectiveSummary(eff); !slices.Equal(got, tt.want) {
+				t.Errorf("effective = %v, want %v", got, tt.want)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			for id, n := range counts {
+				if n != 1 {
+					t.Errorf("template %d fetched %d times, want 1", id, n)
+				}
+			}
+		})
+	}
+}
+
+func TestServiceService_ResolveMacros_DepthLimit(t *testing.T) {
+	tests := []struct {
+		name    string
+		depth   int
+		wantErr bool
+	}{
+		{"chain at the maximum depth resolves", maxTemplateDepth, false},
+		{"chain deeper than the maximum fails", maxTemplateDepth + 1, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, _, _ := newServiceResolveMux(t, nil, 1, chainFixtures(tt.depth))
+			eff, err := c.Services.ResolveMacros(t.Context(), 1)
+			if errors.Is(err, ErrTemplateChainTooDeep) != tt.wantErr {
+				t.Fatalf("err = %v, want too-deep = %v", err, tt.wantErr)
+			}
+			if !tt.wantErr && len(eff) != tt.depth {
+				t.Errorf("len(eff) = %d, want %d", len(eff), tt.depth)
+			}
+		})
+	}
+}
+
+func TestServiceService_ResolveMacros_TemplateRouteMissing(t *testing.T) {
+	tpls := map[int]templateFixture{10: {macros: []map[string]any{macroFx("A", "v", false)}, parents: []int{20}}}
+	c, _, _ := newServiceResolveMux(t, []map[string]any{macroFx("D", "v", false)}, 10, tpls)
+	eff, err := c.Services.ResolveMacros(t.Context(), 1)
+	if !IsRouteNotFound(err) {
+		t.Fatalf("err = %v, want a route-not-found APIError", err)
+	}
+	if !strings.Contains(err.Error(), "get service template 20") {
+		t.Errorf("error %q does not name the failing template", err)
+	}
+	if eff != nil {
+		t.Errorf("eff = %v, want nil on error", eff)
+	}
+}
+
+func TestServiceService_ResolveMacros_NoMacrosIsNonNil(t *testing.T) {
+	c, _, _ := newServiceResolveMux(t, nil, 0, nil)
+	eff, err := c.Services.ResolveMacros(t.Context(), 1)
+	if err != nil {
+		t.Fatalf("ResolveMacros: %v", err)
+	}
+	if eff == nil || len(eff) != 0 {
+		t.Errorf("eff = %#v, want an empty non-nil slice", eff)
+	}
+}
+
+func TestServiceService_ResolveMacros_CarriesFields(t *testing.T) {
+	direct := macroFx("DIRECT", "dv", false)
+	direct["description"] = "svc-desc"
+	inherited := macroFx("INH", "iv", false)
+	inherited["description"] = "tpl-desc"
+	tpls := map[int]templateFixture{10: {macros: []map[string]any{inherited, macroFx("TPW", nil, true)}}}
+	c, _, _ := newServiceResolveMux(t, []map[string]any{direct, macroFx("DPW", nil, true)}, 10, tpls)
+
+	eff, err := c.Services.ResolveMacros(t.Context(), 1)
+	if err != nil {
+		t.Fatalf("ResolveMacros: %v", err)
+	}
+	str := func(s string) *string { return &s }
+	want := []EffectiveMacro{
+		{Name: "DIRECT", Value: str("dv"), Description: "svc-desc", Source: NamedRef{ID: 1, Name: "svc-1"}},
+		{Name: "DPW", IsPassword: true, Source: NamedRef{ID: 1, Name: "svc-1"}},
+		{Name: "INH", Value: str("iv"), Description: "tpl-desc", Inherited: true, Source: NamedRef{ID: 10, Name: "tpl-10"}},
+		{Name: "TPW", IsPassword: true, Inherited: true, Source: NamedRef{ID: 10, Name: "tpl-10"}},
+	}
+	if !slices.EqualFunc(eff, want, func(a, b EffectiveMacro) bool {
+		return a.Name == b.Name && a.IsPassword == b.IsPassword && a.Description == b.Description &&
+			a.Inherited == b.Inherited && a.Source == b.Source &&
+			(a.Value == nil) == (b.Value == nil) && (a.Value == nil || *a.Value == *b.Value)
+	}) {
+		t.Errorf("effective = %+v, want %+v", eff, want)
+	}
+}
+
+func TestServiceService_ResolveMacros_ServiceGetFailure(t *testing.T) {
+	mux, c := newTestMux(t)
+	mux.HandleFunc("GET /centreon/api/latest/configuration/services/1", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusNotFound, map[string]any{"code": 0, "message": "No route found for \"GET /x\""})
+	})
+	eff, err := c.Services.ResolveMacros(t.Context(), 1)
+	if !IsRouteNotFound(err) || eff != nil {
+		t.Errorf("ResolveMacros = %v, %v; want nil and a route-not-found APIError", eff, err)
 	}
 }
