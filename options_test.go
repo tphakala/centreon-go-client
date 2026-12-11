@@ -290,9 +290,7 @@ func TestAll_EmptyPageStops(t *testing.T) {
 
 			got := collectIDs(t, c, tt.opts)
 
-			if n := int(calls.Load()); n != tt.wantCalls {
-				t.Errorf("handler called %d times, want %d", n, tt.wantCalls)
-			}
+			wantInt(t, "handler calls", int(calls.Load()), tt.wantCalls)
 			if !slices.Equal(got, tt.wantIDs) {
 				t.Errorf("collected %v, want %v", got, tt.wantIDs)
 			}
