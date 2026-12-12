@@ -140,14 +140,12 @@ type UpdateHostTemplateRequest struct {
 	NormalCheckInterval *int    `json:"normal_check_interval,omitempty"`
 	RetryCheckInterval  *int    `json:"retry_check_interval,omitempty"`
 	IsLocked            *bool   `json:"is_locked,omitempty"`
-	// Macros replaces the full set of macros defined directly on the template,
-	// with the same rules as UpdateHostRequest.Macros. Centreon runs the same
+	// Macros replaces the full set of macros defined directly on the template.
+	// The rules are those of UpdateHostRequest.Macros: Centreon runs the same
 	// MacroDifference computation (PartialUpdateHostTemplate.php:439-446
 	// in Centreon's src/Core/HostTemplate/Application/UseCase/PartialUpdateHostTemplate,
-	// tag 25.10-latest at a7025e41): a direct macro missing from the list is
-	// deleted, and a sent macro equal to the inherited one is dropped. Send
-	// password macros you are not changing with KeepStoredPassword (see
-	// HostMacro.ToMacro). Leave Macros nil to keep the current macros untouched.
+	// tag 25.10-latest at a7025e41). Leave Macros nil to keep the current macros
+	// untouched.
 	Macros *[]Macro `json:"macros,omitempty"`
 }
 

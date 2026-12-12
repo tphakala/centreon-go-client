@@ -1349,11 +1349,7 @@ func hostTemplateMacroFixture(t *testing.T, client *Client) (get func() []Macro,
 		if err != nil {
 			t.Fatalf("HostTemplates.Get(%d): %v", id, err)
 		}
-		out := make([]Macro, 0, len(d.Macros))
-		for _, m := range d.Macros {
-			out = append(out, m.ToMacro())
-		}
-		return out
+		return toMacros(d.Macros)
 	}
 	update = func(macros []Macro) {
 		t.Helper()
@@ -1386,11 +1382,7 @@ func serviceTemplateMacroFixture(t *testing.T, client *Client) (get func() []Mac
 		if err != nil {
 			t.Fatalf("ServiceTemplates.Get(%d): %v", id, err)
 		}
-		out := make([]Macro, 0, len(d.Macros))
-		for _, m := range d.Macros {
-			out = append(out, m.ToMacro())
-		}
-		return out
+		return toMacros(d.Macros)
 	}
 	update = func(macros []Macro) {
 		t.Helper()
@@ -1399,6 +1391,15 @@ func serviceTemplateMacroFixture(t *testing.T, client *Client) (get func() []Mac
 		}
 	}
 	return get, update
+}
+
+// toMacros converts macros read back from a Get into write-side Macros.
+func toMacros[M interface{ ToMacro() Macro }](macros []M) []Macro {
+	out := make([]Macro, 0, len(macros))
+	for _, m := range macros {
+		out = append(out, m.ToMacro())
+	}
+	return out
 }
 
 // checkTemplateMacroRoundTrip asserts the macros created by
