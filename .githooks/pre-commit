@@ -8,7 +8,7 @@ set -e
 # not staged again is still refused.
 # A file gofmt cannot parse counts as unformatted too.
 UNFORMATTED=$(git diff --cached --name-only --diff-filter=ACMR -z -- '*.go' |
-    xargs -0 -n1 sh -c '[ -z "$(git show ":$1" | gofmt -l 2>&1)" ] || echo "$1"' _)
+    xargs -0 -r -n1 sh -c '[ -z "$(git show ":$1" | gofmt -l 2>&1)" ] || echo "$1"' _)
 if [ -n "$UNFORMATTED" ]; then
     echo "ERROR: Staged files not formatted with gofmt:"
     echo "$UNFORMATTED"
