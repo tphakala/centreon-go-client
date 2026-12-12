@@ -1,0 +1,99 @@
+# Client setup
+
+Pass `NewClient` the root URL of the Centreon server. The client adds `/centreon/api/<version>` itself.
+
+## Authentication
+
+**Username and password.** Call `Login` once. When a session expires and the API answers 401, the client logs in again and retries the request.
+
+```go
+client, err := centreon.NewClient("https://centreon.example.com",
+	centreon.WithCredentials("admin", "password"),
+)
+if err != nil {
+	log.Fatal(err)
+}
+if err := client.Login(ctx); err != nil {
+	log.Fatal(err)
+}
+defer client.Logout(ctx)
+```
+
+**API token.** Pass an existing token. No login call is needed.
+
+```go
+client, err := centreon.NewClient("https://centreon.example.com",
+	centreon.WithAPIToken("your-token"),
+)
+```
+
+## Options
+
+| Option | Purpose |
+|--------|---------|
+| `WithCredentials(user, password)` | Session login |
+| `WithAPIToken(token)` | Use an existing token |
+| `WithVersion(version)` | API version, for example `"v24.04"`. Defaults to `latest`; pin it to avoid breaking changes. |
+| `WithTimeout(duration)` | HTTP timeout, 30 seconds by default |
+| `WithHTTPClient(client)` | Use your own `*http.Client` |
+| `WithInsecureTLS()` | Skip certificate verification, for test servers only |
+| `WithLogger(logger)` | Log through a `*slog.Logger`, off by default |
+
+Options apply in order, and `WithTimeout` and `WithInsecureTLS` change the HTTP client that is set at that point. Put `WithHTTPClient` before them.
+
+## Logging
+
+With `WithLogger` set, the client logs every request at debug level, session renewal at info, and failures at error. Request and response bodies are never logged.
+
+Use `WithToolName` to tag the requests made with a context, so you can trace them back to the operation that caused them:
+
+```go
+ctx = centreon.WithToolName(ctx, "nightly-sync")
+```
+
+## Errors
+
+```go
+_, err := client.Hosts.GetByID(ctx, hostID)
+
+// The API answered with an error status.
+if apiErr, ok := errors.AsType[*centreon.APIError](err); ok {
+	fmt.Printf("HTTP %d: %s\n", apiErr.HTTPStatus, apiErr.Message)
+}
+
+// A GetByID lookup found nothing.
+if notFound, ok := errors.AsType[*centreon.NotFoundError](err); ok {
+	fmt.Printf("%s %d not found\n", notFound.Resource, notFound.ID)
+}
+
+// The endpoint does not exist on this Centreon version.
+if centreon.IsRouteNotFound(err) {
+	fmt.Println("not available on this Centreon version")
+}
+```
+
+Centreon answers 404 both for a missing resource and for a missing endpoint. `IsRouteNotFound` is true only for a missing endpoint.
+
+## Supporting several Centreon versions
+
+Check the version before calling an endpoint that only newer releases have:
+
+```go
+versions, err := client.Platform.Versions(ctx)
+if err == nil && versions.AtLeast(25, 10) {
+	// Hosts.Get and other 25.10 endpoints are available.
+}
+```
+
+Use `AtLeast` rather than comparing the version fields yourself. They are strings, and `"9"` sorts after `"10"`. An unknown version counts as too old.
+
+Some endpoints exist only when a feature flag is on:
+
+```go
+features, err := client.Platform.Features(ctx)
+if err == nil && features.IsEnabled("notification") {
+	// The notification endpoints are available.
+}
+```
+
+An unknown flag counts as disabled.

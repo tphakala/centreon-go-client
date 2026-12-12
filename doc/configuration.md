@@ -1,0 +1,125 @@
+# Configuration
+
+## Supported resources
+
+Every resource below also has `List` and `All`.
+
+| Service | Read one | Create | Update | Delete |
+|---------|----------|--------|--------|--------|
+| `Hosts` | `Get` (25.10+), `GetByID` | yes | PATCH | yes |
+| `HostTemplates` | `Get` (25.10+), `GetByID` | yes | PATCH | yes |
+| `HostGroups` | `Get` | yes | PUT | yes |
+| `HostCategories` | `Get` | yes | PUT | yes |
+| `HostSeverities` | `Get` | yes | PUT | yes |
+| `Services` | `Get` (25.10+) | yes | PATCH | yes |
+| `ServiceTemplates` | `Get` (25.10+), `GetByID` | yes | PATCH | yes |
+| `ServiceGroups` | `Get` | yes | PUT | yes |
+| `ServiceCategories` | `Get` | yes | PUT | yes |
+| `ServiceSeverities` | - | yes | PUT | yes |
+| `TimePeriods` | `Get` | yes | PUT | yes |
+| `Commands` | - | yes | - | - |
+| `AgentConfigurations` (25.10+) | `Get` | yes | PUT | yes |
+| `AdditionalConnectorConfigurations` (25.10+) | `Get` | yes | PUT | yes |
+| `Dashboards` (25.10+) | `Get` | yes | full replace | yes |
+| `Medias` | `Get` | yes | - | yes |
+| `UserFilters` | `Get` | yes | PUT, and `Patch` to reorder | yes |
+| `Users` | - | - | PATCH, see [Users](#users) | - |
+| `MonitoringServers`, `Connectors`, `Icons`, `GraphTemplates`, `AccessGroups`, `ContactGroups`, `ContactTemplates` | - | - | - | - |
+
+`Get` on hosts, services and their templates returns the full configuration, including custom macros. On versions before 25.10 it fails with a 404; use `GetByID` for the shorter list form, or `Services.ListByHost` for services.
+
+## Updating
+
+**PATCH** changes only the fields you set. Those fields are pointers:
+
+```go
+err := client.Hosts.Update(ctx, hostID, &centreon.UpdateHostRequest{
+	Alias: new("updated alias"),
+})
+```
+
+**PUT** replaces the whole object, so set every field you want to keep:
+
+```go
+err := client.HostGroups.Update(ctx, groupID, centreon.UpdateHostGroupRequest{
+	Name:  "linux-servers",
+	Alias: "All Linux servers",
+})
+```
+
+## Applying changes
+
+Configuration changes take effect once the poller reloads:
+
+```go
+err := client.MonitoringServers.GenerateAndReload(ctx, serverID) // one poller
+err = client.MonitoringServers.GenerateAndReloadAll(ctx)         // all pollers
+```
+
+## Custom macros
+
+Setting `Macros` in an update replaces all macros defined directly on the host or service. A macro missing from the list is deleted, so read the current set, change it, and send all of it back:
+
+```go
+detail, err := client.Hosts.Get(ctx, hostID)
+if err != nil {
+	log.Fatal(err)
+}
+macros := make([]centreon.Macro, 0, len(detail.Macros))
+for _, m := range detail.Macros {
+	macros = append(macros, m.ToMacro())
+}
+// Change macros here.
+err = client.Hosts.Update(ctx, hostID, &centreon.UpdateHostRequest{Macros: &macros})
+```
+
+Centreon hides password values on read. `ToMacro` handles that by setting `KeepStoredPassword`, which tells Centreon to keep the stored password. Use it only with `IsPassword` and an empty `Value`; any other combination is an error.
+
+Centreon also drops a macro that is identical to the one the host or service inherits.
+
+### Inherited macros
+
+`Get` returns only the macros defined directly on the object. `ResolveMacros` also follows its templates and returns the effective set, each macro tagged with where it came from:
+
+```go
+macros, err := client.Hosts.ResolveMacros(ctx, hostID)
+```
+
+- It needs Centreon 25.10 or later and makes one request for the object plus one per template.
+- Macros inherited from commands are not included.
+- `Services.ResolveMacros` returns `$_SERVICE*$` macros only. For the `$_HOST*$` macros a check command may also use, call `Hosts.ResolveMacros` with the service's `HostID`.
+
+## Notes by resource
+
+### Commands
+
+`Create` returns the whole `*Command` instead of an ID. Centreon has no endpoint for a single command, so a command cannot be read by ID, changed or deleted through the client.
+
+### Time periods
+
+Exceptions are read as `[]TimePeriodException` and written as `[]TimePeriodExceptionRequest`, which leaves out the ID the server assigns.
+
+### Agent and connector configurations
+
+- The settings that depend on the type are raw JSON (`json.RawMessage`): `Configuration` for agents (`telegraf`, `centreon-agent`) and `Parameters` for connectors (`vmware_v6`). Only `Get` returns them.
+- When updating a `vmware_v6` connector, each entry in `vcenters` needs the `id` the server gave it, or `null` for a new one.
+
+### Dashboards
+
+- `List` leaves out `Panels` and `Refresh`. Use `Get` for those.
+- `UpdateShares` replaces the list of contacts and contact groups a dashboard is shared with. `Update` does not change shares.
+- Panel `WidgetSettings` is raw JSON, because its shape depends on the widget. Pass a JSON object for both create and update.
+
+### Media
+
+- `Create` uploads the image bytes to a directory, which is required and is created if it does not exist.
+- There is no download endpoint. Fetch the image from the `URL` that `List` returns.
+- `ListFolders` and `AllFolders` list the directories.
+
+### Users
+
+Centreon 25.10 has no endpoint for changing users, so `Users.Update` fails there with a 404 that satisfies `IsRouteNotFound`. Creating and deleting users is not supported by the API.
+
+### User filters
+
+`Update` replaces a filter, including its name. `Patch` only changes its position in the list. The fields of `FilterCriteria` have not been confirmed against a live server.
