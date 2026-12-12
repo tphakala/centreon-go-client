@@ -284,6 +284,15 @@ func TestReauthCancelled_HonorsContext(t *testing.T) {
 				t.Errorf("hosts requests = %d, want 1 (request must reach acquireLogin)", got)
 			}
 		case <-time.After(2 * time.Second):
+			// Free the slot so the stuck request can finish: a goroutine left
+			// blocked when the bubble's main goroutine returns makes synctest
+			// panic and abort the rest of the package's tests.
+			<-c.loginSem
+			select {
+			case err := <-done:
+				t.Logf("request returned %v once the login slot was freed", err)
+			case <-time.After(2 * time.Second):
+			}
 			t.Fatal("do() did not return after the context deadline; acquireLogin ignored ctx")
 		}
 	})
