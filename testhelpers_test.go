@@ -84,6 +84,17 @@ func wantNilIntPtr(t *testing.T, name string, got *int) {
 	}
 }
 
+func wantBoolPtr(t *testing.T, name string, got *bool, want bool) {
+	t.Helper()
+	if got == nil {
+		t.Errorf("%s = nil, want %v", name, want)
+		return
+	}
+	if *got != want {
+		t.Errorf("%s = %v, want %v", name, *got, want)
+	}
+}
+
 func wantStrPtr(t *testing.T, name string, got *string, want string) {
 	t.Helper()
 	if got == nil {

@@ -56,9 +56,8 @@ func TestServiceTemplateService_List_AllFields(t *testing.T) {
 					"notification_type":   nil,
 					"graph_template_id":   nil,
 					"icon_id":             nil,
-					// A JSON null for a plain-int toggle decodes to 0 with no
-					// error (encoding/json treats null into a non-pointer as a
-					// no-op), so it does not break the List decode.
+					// A JSON null for a toggle decodes to nil, like an absent
+					// key.
 					"active_check_enabled": nil,
 					"volatility_enabled":   nil,
 				},
@@ -82,12 +81,12 @@ func TestServiceTemplateService_List_AllFields(t *testing.T) {
 	}
 	wantIntPtr(t, "ServiceTemplateID", tpl.ServiceTemplateID, 8)
 	wantIntPtr(t, "SeverityID", tpl.SeverityID, 7)
-	wantInt(t, "ActiveCheckEnabled", tpl.ActiveCheckEnabled, 2)
-	wantInt(t, "PassiveCheckEnabled", tpl.PassiveCheckEnabled, 1)
-	wantInt(t, "VolatilityEnabled", tpl.VolatilityEnabled, 2)
-	wantInt(t, "NotificationEnabled", tpl.NotificationEnabled, 2)
-	wantBool(t, "IsContactAdditiveInheritance", tpl.IsContactAdditiveInheritance, true)
-	wantBool(t, "IsContactGroupAdditiveInheritance", tpl.IsContactGroupAdditiveInheritance, true)
+	wantIntPtr(t, "ActiveCheckEnabled", tpl.ActiveCheckEnabled, 2)
+	wantIntPtr(t, "PassiveCheckEnabled", tpl.PassiveCheckEnabled, 1)
+	wantIntPtr(t, "VolatilityEnabled", tpl.VolatilityEnabled, 2)
+	wantIntPtr(t, "NotificationEnabled", tpl.NotificationEnabled, 2)
+	wantBoolPtr(t, "IsContactAdditiveInheritance", tpl.IsContactAdditiveInheritance, true)
+	wantBoolPtr(t, "IsContactGroupAdditiveInheritance", tpl.IsContactGroupAdditiveInheritance, true)
 	wantIntPtr(t, "NotificationInterval", tpl.NotificationInterval, 10)
 	wantIntPtr(t, "NotificationTimeperiodID", tpl.NotificationTimeperiodID, 4)
 	wantIntPtr(t, "NotificationType", tpl.NotificationType, 3)
@@ -96,10 +95,10 @@ func TestServiceTemplateService_List_AllFields(t *testing.T) {
 	wantIntPtr(t, "AcknowledgementTimeout", tpl.AcknowledgementTimeout, 60)
 	wantInt(t, "FreshnessChecked", tpl.FreshnessChecked, 1)
 	wantIntPtr(t, "FreshnessThreshold", tpl.FreshnessThreshold, 120)
-	wantInt(t, "FlapDetectionEnabled", tpl.FlapDetectionEnabled, 2)
+	wantIntPtr(t, "FlapDetectionEnabled", tpl.FlapDetectionEnabled, 2)
 	wantIntPtr(t, "LowFlapThreshold", tpl.LowFlapThreshold, 20)
 	wantIntPtr(t, "HighFlapThreshold", tpl.HighFlapThreshold, 80)
-	wantInt(t, "EventHandlerEnabled", tpl.EventHandlerEnabled, 1)
+	wantIntPtr(t, "EventHandlerEnabled", tpl.EventHandlerEnabled, 1)
 	wantIntPtr(t, "EventHandlerCommandID", tpl.EventHandlerCommandID, 9)
 	wantStrSlice(t, "EventHandlerCommandArgs", tpl.EventHandlerCommandArgs, []string{"-w", "5"})
 	wantIntPtr(t, "GraphTemplateID", tpl.GraphTemplateID, 12)
@@ -116,8 +115,8 @@ func TestServiceTemplateService_List_AllFields(t *testing.T) {
 	wantNilIntPtr(t, "Result[1].NotificationType", nulls.NotificationType)
 	wantNilIntPtr(t, "Result[1].GraphTemplateID", nulls.GraphTemplateID)
 	wantNilIntPtr(t, "Result[1].IconID", nulls.IconID)
-	wantInt(t, "Result[1].ActiveCheckEnabled", nulls.ActiveCheckEnabled, 0)
-	wantInt(t, "Result[1].VolatilityEnabled", nulls.VolatilityEnabled, 0)
+	wantNilIntPtr(t, "Result[1].ActiveCheckEnabled", nulls.ActiveCheckEnabled)
+	wantNilIntPtr(t, "Result[1].VolatilityEnabled", nulls.VolatilityEnabled)
 	if nulls.HostTemplates == nil || len(nulls.HostTemplates) != 0 {
 		t.Errorf("Result[1].HostTemplates = %v, want non-nil empty slice", nulls.HostTemplates)
 	}
@@ -334,12 +333,12 @@ func TestServiceTemplateService_Get(t *testing.T) {
 	if !slices.Equal(tmpl.HostTemplates, []int{88, 91}) {
 		t.Errorf("HostTemplates = %v, want [88 91]", tmpl.HostTemplates)
 	}
-	wantInt(t, "ActiveCheckEnabled", tmpl.ActiveCheckEnabled, 2)
-	wantInt(t, "PassiveCheckEnabled", tmpl.PassiveCheckEnabled, 1)
-	wantInt(t, "VolatilityEnabled", tmpl.VolatilityEnabled, 2)
-	wantInt(t, "NotificationEnabled", tmpl.NotificationEnabled, 2)
-	wantBool(t, "IsContactAdditiveInheritance", tmpl.IsContactAdditiveInheritance, true)
-	wantBool(t, "IsContactGroupAdditiveInheritance", tmpl.IsContactGroupAdditiveInheritance, true)
+	wantIntPtr(t, "ActiveCheckEnabled", tmpl.ActiveCheckEnabled, 2)
+	wantIntPtr(t, "PassiveCheckEnabled", tmpl.PassiveCheckEnabled, 1)
+	wantIntPtr(t, "VolatilityEnabled", tmpl.VolatilityEnabled, 2)
+	wantIntPtr(t, "NotificationEnabled", tmpl.NotificationEnabled, 2)
+	wantBoolPtr(t, "IsContactAdditiveInheritance", tmpl.IsContactAdditiveInheritance, true)
+	wantBoolPtr(t, "IsContactGroupAdditiveInheritance", tmpl.IsContactGroupAdditiveInheritance, true)
 	wantIntPtr(t, "NotificationInterval", tmpl.NotificationInterval, 10)
 	wantIntPtr(t, "NotificationTimeperiodID", tmpl.NotificationTimeperiodID, 4)
 	wantIntPtr(t, "NotificationType", tmpl.NotificationType, 3)
@@ -348,10 +347,10 @@ func TestServiceTemplateService_Get(t *testing.T) {
 	wantIntPtr(t, "AcknowledgementTimeout", tmpl.AcknowledgementTimeout, 60)
 	wantInt(t, "FreshnessChecked", tmpl.FreshnessChecked, 1)
 	wantIntPtr(t, "FreshnessThreshold", tmpl.FreshnessThreshold, 120)
-	wantInt(t, "FlapDetectionEnabled", tmpl.FlapDetectionEnabled, 2)
+	wantIntPtr(t, "FlapDetectionEnabled", tmpl.FlapDetectionEnabled, 2)
 	wantIntPtr(t, "LowFlapThreshold", tmpl.LowFlapThreshold, 20)
 	wantIntPtr(t, "HighFlapThreshold", tmpl.HighFlapThreshold, 80)
-	wantInt(t, "EventHandlerEnabled", tmpl.EventHandlerEnabled, 1)
+	wantIntPtr(t, "EventHandlerEnabled", tmpl.EventHandlerEnabled, 1)
 	wantIntPtr(t, "EventHandlerCommandID", tmpl.EventHandlerCommandID, 9)
 	wantNilIntPtr(t, "GraphTemplateID", tmpl.GraphTemplateID)
 	wantStr(t, "NoteURL", tmpl.NoteURL, "http://note")

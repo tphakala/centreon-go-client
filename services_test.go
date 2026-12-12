@@ -283,7 +283,9 @@ func TestServiceService_Update_WithRelationshipFields(t *testing.T) {
 // realisticServiceDetailJSON returns a full GET /configuration/services/{id}
 // detail payload (Centreon 25.10+) for service 7 on host 42, exercising
 // nullable fields and both a plain and a password (null-value) macro. Note the
-// service macro shape has no "id" key, unlike the host macro shape.
+// service macro shape has no "id" key, unlike the host macro shape. Its key set
+// is that of GetServiceOnPremPresenter.php (centreon/centreon develop at
+// 481128429fca), which sends every toggle and flag.
 func realisticServiceDetailJSON() map[string]any {
 	return map[string]any{
 		"id":                                    7,
@@ -358,6 +360,14 @@ func TestServiceService_Get(t *testing.T) {
 	if svc.CheckCommandID != nil {
 		t.Errorf("CheckCommandID = %v, want nil", svc.CheckCommandID)
 	}
+	wantIntPtr(t, "ActiveCheckEnabled", svc.ActiveCheckEnabled, 2)
+	wantIntPtr(t, "PassiveCheckEnabled", svc.PassiveCheckEnabled, 2)
+	wantIntPtr(t, "VolatilityEnabled", svc.VolatilityEnabled, 2)
+	wantIntPtr(t, "NotificationEnabled", svc.NotificationEnabled, 2)
+	wantBoolPtr(t, "IsContactAdditiveInheritance", svc.IsContactAdditiveInheritance, false)
+	wantBoolPtr(t, "IsContactGroupAdditiveInheritance", svc.IsContactGroupAdditiveInheritance, false)
+	wantIntPtr(t, "FlapDetectionEnabled", svc.FlapDetectionEnabled, 2)
+	wantBoolPtr(t, "IsActivated", svc.IsActivated, true)
 
 	t.Run("macros", func(t *testing.T) {
 		if len(svc.Macros) != 2 {

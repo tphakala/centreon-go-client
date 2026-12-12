@@ -28,6 +28,8 @@ Every resource below also has `List` and `All`.
 
 `Get` on hosts, services and their templates returns the full configuration, including custom macros. On versions before 25.10 it fails with a 404; use `GetByID` for the shorter list form, or `Services.ListByHost` for services.
 
+On Centreon Cloud these reads and the template lists return fewer fields. The check, notification and inheritance toggles that only an on-premises server sends are pointers, and read nil there.
+
 ## Updating
 
 **PATCH** changes only the fields you set. Those fields are pointers:
