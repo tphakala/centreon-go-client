@@ -1264,9 +1264,9 @@ func TestIntegration_HostTemplateGet(t *testing.T) {
 		t.Errorf("Get Name = %q, want %q", detail.Name, name)
 	}
 	// A freshly created bare template carries no relationships; asserting the
-	// detail decodes cleanly is the point here (the populated-relationship
-	// decode is pinned by the unit test, since CreateHostTemplateRequest exposes
-	// only Name/Alias/CheckCommandID).
+	// detail decodes cleanly is the point here. The populated-relationship
+	// decode is pinned by the unit test, and template macros by
+	// TestIntegration_TemplateMacros.
 	t.Logf("host template %d detail OK: %d categories, %d parent templates, %d macros",
 		id, len(detail.Categories), len(detail.Templates), len(detail.Macros))
 }
@@ -1300,6 +1300,141 @@ func TestIntegration_ServiceTemplateGet(t *testing.T) {
 	}
 	t.Logf("service template %d detail OK: %d categories, %d groups, %d macros",
 		id, len(detail.Categories), len(detail.Groups), len(detail.Macros))
+}
+
+// TestIntegration_TemplateMacros creates a host template and a service
+// template with a plain and a password macro, then replaces the set: the plain
+// macro is dropped, a new one added, and the password macro sent back with
+// KeepStoredPassword. Get needs Centreon 25.10+.
+func TestIntegration_TemplateMacros(t *testing.T) {
+	client := newIntegrationClient(t)
+	t.Run("host template", func(t *testing.T) {
+		get, update := hostTemplateMacroFixture(t, client)
+		checkTemplateMacroRoundTrip(t, get, update)
+	})
+	t.Run("service template", func(t *testing.T) {
+		get, update := serviceTemplateMacroFixture(t, client)
+		checkTemplateMacroRoundTrip(t, get, update)
+	})
+}
+
+// templateMacrosInitial is the macro set TestIntegration_TemplateMacros
+// creates its templates with.
+func templateMacrosInitial() []Macro {
+	return []Macro{
+		{Name: "GOIT_PLAIN", Value: "one", Description: "plain"},
+		{Name: "GOIT_SECRET", Value: "s3cr3t", IsPassword: true},
+	}
+}
+
+// hostTemplateMacroFixture creates a host template with templateMacrosInitial
+// and returns functions that read its macros and replace them.
+func hostTemplateMacroFixture(t *testing.T, client *Client) (get func() []Macro, update func([]Macro)) {
+	t.Helper()
+	name := fmt.Sprintf("go-it-htpl-macros-%d", time.Now().UnixNano())
+	id, err := client.HostTemplates.Create(t.Context(), CreateHostTemplateRequest{
+		Name: name, Alias: "GO IT host template macros", Macros: templateMacrosInitial(),
+	})
+	if err != nil {
+		t.Fatalf("HostTemplates.Create: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := client.HostTemplates.Delete(context.Background(), id); err != nil {
+			t.Logf("cleanup: delete host template %d: %v", id, err)
+		}
+	})
+	get = func() []Macro {
+		t.Helper()
+		d, err := client.HostTemplates.Get(t.Context(), id)
+		if err != nil {
+			t.Fatalf("HostTemplates.Get(%d): %v", id, err)
+		}
+		out := make([]Macro, 0, len(d.Macros))
+		for _, m := range d.Macros {
+			out = append(out, m.ToMacro())
+		}
+		return out
+	}
+	update = func(macros []Macro) {
+		t.Helper()
+		if err := client.HostTemplates.Update(t.Context(), id, UpdateHostTemplateRequest{Macros: &macros}); err != nil {
+			t.Fatalf("HostTemplates.Update: %v", err)
+		}
+	}
+	return get, update
+}
+
+// serviceTemplateMacroFixture is hostTemplateMacroFixture for a service
+// template.
+func serviceTemplateMacroFixture(t *testing.T, client *Client) (get func() []Macro, update func([]Macro)) {
+	t.Helper()
+	name := fmt.Sprintf("go-it-stpl-macros-%d", time.Now().UnixNano())
+	id, err := client.ServiceTemplates.Create(t.Context(), CreateServiceTemplateRequest{
+		Name: name, Alias: "GO IT service template macros", Macros: templateMacrosInitial(),
+	})
+	if err != nil {
+		t.Fatalf("ServiceTemplates.Create: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := client.ServiceTemplates.Delete(context.Background(), id); err != nil {
+			t.Logf("cleanup: delete service template %d: %v", id, err)
+		}
+	})
+	get = func() []Macro {
+		t.Helper()
+		d, err := client.ServiceTemplates.Get(t.Context(), id)
+		if err != nil {
+			t.Fatalf("ServiceTemplates.Get(%d): %v", id, err)
+		}
+		out := make([]Macro, 0, len(d.Macros))
+		for _, m := range d.Macros {
+			out = append(out, m.ToMacro())
+		}
+		return out
+	}
+	update = func(macros []Macro) {
+		t.Helper()
+		if err := client.ServiceTemplates.Update(t.Context(), id, UpdateServiceTemplateRequest{Macros: &macros}); err != nil {
+			t.Fatalf("ServiceTemplates.Update: %v", err)
+		}
+	}
+	return get, update
+}
+
+// checkTemplateMacroRoundTrip asserts the macros created by
+// TestIntegration_TemplateMacros read back, then replaces them and asserts the
+// replace semantics.
+func checkTemplateMacroRoundTrip(t *testing.T, get func() []Macro, update func([]Macro)) {
+	t.Helper()
+	byName := func(macros []Macro) map[string]Macro {
+		m := make(map[string]Macro, len(macros))
+		for _, mac := range macros {
+			m[mac.Name] = mac
+		}
+		return m
+	}
+
+	got := byName(get())
+	if p, ok := got["GOIT_PLAIN"]; !ok || p.Value != "one" || p.Description != "plain" {
+		t.Errorf("after create, GOIT_PLAIN = %+v (present %v), want value one, description plain", p, ok)
+	}
+	secret, ok := got["GOIT_SECRET"]
+	if !ok || !secret.IsPassword || !secret.KeepStoredPassword {
+		t.Fatalf("after create, GOIT_SECRET = %+v (present %v), want a masked password macro", secret, ok)
+	}
+
+	update([]Macro{secret, {Name: "GOIT_NEW", Value: "two"}})
+
+	got = byName(get())
+	if _, ok := got["GOIT_PLAIN"]; ok {
+		t.Error("after update, GOIT_PLAIN still present, want it deleted by the replace")
+	}
+	if n, ok := got["GOIT_NEW"]; !ok || n.Value != "two" {
+		t.Errorf("after update, GOIT_NEW = %+v (present %v), want value two", n, ok)
+	}
+	if s, ok := got["GOIT_SECRET"]; !ok || !s.IsPassword {
+		t.Errorf("after update, GOIT_SECRET = %+v (present %v), want the password macro kept", s, ok)
+	}
 }
 
 func TestIntegration_ListConnectors(t *testing.T) {

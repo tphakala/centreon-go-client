@@ -58,7 +58,7 @@ err = client.MonitoringServers.GenerateAndReloadAll(ctx)         // all pollers
 
 ## Custom macros
 
-Setting `Macros` in an update replaces all macros defined directly on the host or service. A macro missing from the list is deleted, so read the current set, change it, and send all of it back:
+Setting `Macros` in an update replaces all macros defined directly on the host, service, host template or service template. A macro missing from the list is deleted, so read the current set, change it, and send all of it back:
 
 ```go
 detail, err := client.Hosts.Get(ctx, hostID)
@@ -75,7 +75,9 @@ err = client.Hosts.Update(ctx, hostID, &centreon.UpdateHostRequest{Macros: &macr
 
 Centreon hides password values on read. `ToMacro` handles that by setting `KeepStoredPassword`, which tells Centreon to keep the stored password. Use it only with `IsPassword` and an empty `Value`; any other combination is an error.
 
-Centreon also drops a macro that is identical to the one the host or service inherits.
+Centreon also drops a macro that is identical to the one the host, service or template inherits.
+
+Templates work the same way. The macros that `HostTemplates.Get` and `ServiceTemplates.Get` return convert with `ToMacro`, `UpdateHostTemplateRequest.Macros` and `UpdateServiceTemplateRequest.Macros` take the full list, and the create requests take a plain `Macros` list.
 
 ### Inherited macros
 

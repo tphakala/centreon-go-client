@@ -423,3 +423,79 @@ func TestHostTemplateService_Delete(t *testing.T) {
 		t.Error("handler was not called")
 	}
 }
+
+func TestHostTemplateService_Create_Macros(t *testing.T) {
+	mux, c := newTestMux(t)
+
+	mux.HandleFunc("POST /centreon/api/latest/configuration/hosts/templates", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		const want = `[{"name":"ENV","value":"prod","is_password":false,"description":"env"},` +
+			`{"name":"SECRET","value":"s3cr3t","is_password":true,"description":""}]`
+		if got := string(body["macros"]); got != want {
+			t.Errorf("macros = %s, want %s", got, want)
+		}
+		writeJSON(w, http.StatusCreated, map[string]int{"id": 21})
+	})
+
+	_, err := c.HostTemplates.Create(t.Context(), CreateHostTemplateRequest{
+		Name: "tpl-macros",
+		Macros: []Macro{
+			{Name: "ENV", Value: "prod", Description: "env"},
+			{Name: "SECRET", Value: "s3cr3t", IsPassword: true},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+}
+
+func TestHostTemplateService_Update_Macros(t *testing.T) {
+	tests := []struct {
+		name   string
+		macros *[]Macro
+		// want is the raw "macros" value in the PATCH body; empty means the
+		// key must be absent.
+		want string
+	}{
+		{name: "nil keeps macros", macros: nil, want: ""},
+		{name: "empty list clears direct macros", macros: &[]Macro{}, want: `[]`},
+		{
+			name: "replace with kept password",
+			macros: &[]Macro{
+				{Name: "ENV", Value: "prod"},
+				{Name: "PW", IsPassword: true, KeepStoredPassword: true},
+			},
+			// Raw bytes: a struct decode turns null into "" and cannot see it.
+			want: `[{"name":"ENV","value":"prod","is_password":false,"description":""},` +
+				`{"name":"PW","value":null,"is_password":true,"description":""}]`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mux, c := newTestMux(t)
+			mux.HandleFunc("PATCH /centreon/api/latest/configuration/hosts/templates/10", func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]json.RawMessage
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Errorf("decode body: %v", err)
+				}
+				got, ok := body["macros"]
+				switch {
+				case tt.want == "" && ok:
+					t.Errorf("unexpected macros key in PATCH body: %s", got)
+				case tt.want != "" && string(got) != tt.want:
+					t.Errorf("macros = %s, want %s", got, tt.want)
+				}
+				w.WriteHeader(http.StatusNoContent)
+			})
+
+			alias := "a"
+			err := c.HostTemplates.Update(t.Context(), 10, UpdateHostTemplateRequest{Alias: &alias, Macros: tt.macros})
+			if err != nil {
+				t.Fatalf("Update: %v", err)
+			}
+		})
+	}
+}
