@@ -1308,6 +1308,13 @@ func TestIntegration_ServiceTemplateGet(t *testing.T) {
 // KeepStoredPassword. Get needs Centreon 25.10+.
 func TestIntegration_TemplateMacros(t *testing.T) {
 	client := newIntegrationClient(t)
+	v, err := client.Platform.Versions(t.Context())
+	if err != nil {
+		t.Fatalf("Platform.Versions: %v", err)
+	}
+	if !v.AtLeast(25, 10) {
+		t.Skipf("Centreon %s has no per-id template detail route (needs 25.10+)", v.Web.Version)
+	}
 	t.Run("host template", func(t *testing.T) {
 		get, update := hostTemplateMacroFixture(t, client)
 		checkTemplateMacroRoundTrip(t, get, update)
