@@ -104,6 +104,9 @@ func TestConnectorService_List_APIPlatform(t *testing.T) {
 		t.Errorf("Commands = %v, want nil on 26.10", resp.Result[0].Commands)
 	}
 	wantInt(t, "Meta.Total", resp.Meta.Total, 7)
+	// No WithLimit: Meta.Limit stays 0 and Meta.Page is the first page.
+	wantInt(t, "Meta.Limit", resp.Meta.Limit, 0)
+	wantInt(t, "Meta.Page", resp.Meta.Page, 1)
 }
 
 func TestConnectorService_Get(t *testing.T) {
