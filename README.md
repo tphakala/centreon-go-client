@@ -2,8 +2,10 @@
 
 [![CI](https://github.com/tphakala/centreon-go-client/actions/workflows/ci.yml/badge.svg)](https://github.com/tphakala/centreon-go-client/actions/workflows/ci.yml)
 [![Go Reference](https://pkg.go.dev/badge/github.com/tphakala/centreon-go-client/v2.svg)](https://pkg.go.dev/github.com/tphakala/centreon-go-client/v2)
+[![codecov](https://codecov.io/gh/tphakala/centreon-go-client/branch/main/graph/badge.svg)](https://codecov.io/gh/tphakala/centreon-go-client)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/tphakala/centreon-go-client)](go.mod)
 [![Latest tag](https://img.shields.io/github/v/tag/tphakala/centreon-go-client?sort=semver&label=release)](https://github.com/tphakala/centreon-go-client/tags)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/tphakala/centreon-go-client/badge)](https://scorecard.dev/viewer/?uri=github.com/tphakala/centreon-go-client)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Sponsor](https://img.shields.io/github/sponsors/tphakala?logo=githubsponsors&color=ea4aaa&label=Sponsor)](https://github.com/sponsors/tphakala)
 
