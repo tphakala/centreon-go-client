@@ -153,8 +153,8 @@ type UpdateServiceTemplateRequest struct {
 	// The rules are those of UpdateHostRequest.Macros: Centreon runs the same
 	// MacroDifference computation (PartialUpdateServiceTemplate.php:336-344
 	// in Centreon's src/Core/ServiceTemplate/Application/UseCase/PartialUpdateServiceTemplate,
-	// tag 25.10-latest at a7025e41). Leave Macros nil to keep the current macros
-	// untouched.
+	// commit a7025e41, tag 25.10-latest). Leave Macros nil to keep the current
+	// macros untouched.
 	Macros *[]Macro `json:"macros,omitempty"`
 }
 

@@ -9,8 +9,8 @@ import (
 	"strings"
 )
 
-// Macro represents a custom host or service macro in a create or update
-// request.
+// Macro represents a custom macro in a create or update request for a host,
+// service, host template or service template.
 //
 // Marshaling always emits all four keys (name, value, is_password,
 // description), because Centreon's request schemas require them: an empty Value
@@ -27,7 +27,12 @@ type Macro struct {
 	// KeepStoredPassword sends "value": null so Centreon keeps the stored
 	// password of the macro with this name. Use it for password macros that are
 	// read back with a nil Value (see HostMacro.ToMacro); a password macro with
-	// a new secret sets Value instead.
+	// a new secret sets Value instead. A create request has no stored macro to
+	// keep: Centreon then uses the password inherited under this name, or an
+	// empty one (HostMacroFactory.php:50-56 in Centreon's
+	// src/Core/HostTemplate/Application/UseCase/AddHostTemplate, commit
+	// a7025e41, tag 25.10-latest; the AddHost, AddService and
+	// AddServiceTemplate factories do the same).
 	KeepStoredPassword bool `json:"-"`
 }
 
@@ -299,6 +304,8 @@ type UpdateHostRequest struct {
 	// check command defines (same file, :130 and :143, :189-199). Send password
 	// macros you are not changing with KeepStoredPassword (see
 	// HostMacro.ToMacro). Leave Macros nil to keep the current macros untouched.
+	// The update carries no version check, so a macro another writer adds or
+	// changes between your Get and this update is lost.
 	Macros *[]Macro `json:"macros,omitempty"`
 }
 
