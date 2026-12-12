@@ -2,6 +2,7 @@ package centreon
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -119,6 +120,9 @@ type OperationsService struct {
 // empty array as a no-op (HTTP 204). The wire body is a fresh struct, so req is
 // not mutated.
 func (s *OperationsService) Acknowledge(ctx context.Context, req *AcknowledgeRequest) error {
+	if req == nil {
+		return errors.New("centreon: nil AcknowledgeRequest")
+	}
 	body := acknowledgeBody{
 		Resources: nilToEmpty(req.Resources),
 		Acknowledgement: acknowledgeParam{
@@ -139,6 +143,9 @@ func (s *OperationsService) Acknowledge(ctx context.Context, req *AcknowledgeReq
 // them with HTTP 500, so normalizing here keeps all downtime-scheduling paths
 // consistent. The wire body is a fresh struct, so req is not mutated.
 func (s *OperationsService) Downtime(ctx context.Context, req *DowntimeRequest) error {
+	if req == nil {
+		return errors.New("centreon: nil DowntimeRequest")
+	}
 	body := downtimeBody{
 		Resources: nilToEmpty(req.Resources),
 		Downtime: downtimeParam{
@@ -156,6 +163,9 @@ func (s *OperationsService) Downtime(ctx context.Context, req *DowntimeRequest) 
 // normalized to an empty array (the endpoint rejects a null resources with HTTP
 // 500; see Acknowledge).
 func (s *OperationsService) Check(ctx context.Context, req *CheckRequest) error {
+	if req == nil {
+		return errors.New("centreon: nil CheckRequest")
+	}
 	body := checkBody{
 		Resources: nilToEmpty(req.Resources),
 		Check:     checkParam{IsForced: true},
@@ -168,6 +178,9 @@ func (s *OperationsService) Check(ctx context.Context, req *CheckRequest) error 
 // HTTP 500; see Acknowledge). Normalization is applied to a copy so the caller's
 // request struct is left unmodified.
 func (s *OperationsService) Submit(ctx context.Context, req *SubmitResultRequest) error {
+	if req == nil {
+		return errors.New("centreon: nil SubmitResultRequest")
+	}
 	body := *req
 	body.Resources = nilToEmpty(body.Resources)
 	return s.client.post(ctx, "/monitoring/resources/submit", &body, nil)
@@ -175,6 +188,9 @@ func (s *OperationsService) Submit(ctx context.Context, req *SubmitResultRequest
 
 // Comment adds a comment to one or more resources.
 func (s *OperationsService) Comment(ctx context.Context, req *CommentRequest) error {
+	if req == nil {
+		return errors.New("centreon: nil CommentRequest")
+	}
 	// Truncate to whole seconds, matching the downtime-scheduling paths. This
 	// endpoint accepts a fractional second, but the per-host and per-service
 	// downtime endpoints do not; normalizing the comment date keeps them

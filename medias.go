@@ -3,6 +3,7 @@ package centreon
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 	"mime/multipart"
@@ -109,6 +110,9 @@ func (s *MediaService) Get(ctx context.Context, id int) (*MediaDetail, error) {
 // media (id, filename, directory, md5). Directory is required. If the server
 // reports a per-file error, Create returns it as an error.
 func (s *MediaService) Create(ctx context.Context, req *CreateMediaRequest) (*MediaCreateResult, error) {
+	if req == nil {
+		return nil, errors.New("centreon: nil CreateMediaRequest")
+	}
 	body, err := buildMediaMultipart(req)
 	if err != nil {
 		return nil, err

@@ -3,6 +3,7 @@ package centreon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"iter"
 )
@@ -116,6 +117,9 @@ func (s *AgentConfigurationService) Get(ctx context.Context, id int) (*AgentConf
 // ("NULL value found, but an array is required"). Normalization is applied to a
 // copy so the caller's request struct is left unmodified.
 func (s *AgentConfigurationService) Create(ctx context.Context, req *CreateAgentConfigurationRequest) (int, error) {
+	if req == nil {
+		return 0, errors.New("centreon: nil CreateAgentConfigurationRequest")
+	}
 	body := *req
 	body.PollerIDs = nilToEmpty(body.PollerIDs)
 	var result struct {
@@ -131,6 +135,9 @@ func (s *AgentConfigurationService) Create(ctx context.Context, req *CreateAgent
 // normalized to an empty array (the API rejects null); normalization is applied
 // to a copy so the caller's request struct is left unmodified.
 func (s *AgentConfigurationService) Update(ctx context.Context, id int, req *UpdateAgentConfigurationRequest) error {
+	if req == nil {
+		return errors.New("centreon: nil UpdateAgentConfigurationRequest")
+	}
 	body := *req
 	body.PollerIDs = nilToEmpty(body.PollerIDs)
 	return s.client.put(ctx, fmt.Sprintf("/configuration/agent-configurations/%d", id), &body)

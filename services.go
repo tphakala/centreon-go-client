@@ -2,6 +2,7 @@ package centreon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 )
@@ -340,6 +341,9 @@ func addServiceMacros(set *effectiveMacroSet, macros []ServiceMacro, src NamedRe
 
 // Create creates a new service and returns its ID.
 func (s *ServiceService) Create(ctx context.Context, req *CreateServiceRequest) (int, error) {
+	if req == nil {
+		return 0, errors.New("centreon: nil CreateServiceRequest")
+	}
 	var result struct {
 		ID int `json:"id"`
 	}
@@ -351,6 +355,9 @@ func (s *ServiceService) Create(ctx context.Context, req *CreateServiceRequest) 
 
 // Update updates an existing service using PATCH.
 func (s *ServiceService) Update(ctx context.Context, id int, req *UpdateServiceRequest) error {
+	if req == nil {
+		return errors.New("centreon: nil UpdateServiceRequest")
+	}
 	return s.client.patch(ctx, fmt.Sprintf("/configuration/services/%d", id), req)
 }
 

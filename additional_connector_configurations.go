@@ -3,6 +3,7 @@ package centreon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"iter"
 	"time"
@@ -114,6 +115,9 @@ func (s *AdditionalConnectorConfigurationService) Get(ctx context.Context, id in
 // Normalization is applied to a copy so the caller's request struct is left
 // unmodified.
 func (s *AdditionalConnectorConfigurationService) Create(ctx context.Context, req *CreateAdditionalConnectorConfigurationRequest) (int, error) {
+	if req == nil {
+		return 0, errors.New("centreon: nil CreateAdditionalConnectorConfigurationRequest")
+	}
 	body := *req
 	body.Pollers = nilToEmpty(body.Pollers)
 	var result struct {
@@ -130,6 +134,9 @@ func (s *AdditionalConnectorConfigurationService) Create(ctx context.Context, re
 // normalization is applied to a copy so the caller's request struct is left
 // unmodified.
 func (s *AdditionalConnectorConfigurationService) Update(ctx context.Context, id int, req *UpdateAdditionalConnectorConfigurationRequest) error {
+	if req == nil {
+		return errors.New("centreon: nil UpdateAdditionalConnectorConfigurationRequest")
+	}
 	body := *req
 	body.Pollers = nilToEmpty(body.Pollers)
 	return s.client.put(ctx, fmt.Sprintf("/configuration/additional-connector-configurations/%d", id), &body)
