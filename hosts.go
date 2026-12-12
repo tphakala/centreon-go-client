@@ -314,8 +314,8 @@ type UpdateHostRequest struct {
 	// check command defines (same file, :130 and :143, :189-199). Send password
 	// macros you are not changing with KeepStoredPassword (see
 	// HostMacro.ToMacro). Leave Macros nil to keep the current macros untouched.
-	// The update carries no version check, so a macro another writer adds or
-	// changes between your Get and this update is lost.
+	// The update carries no version check, so a macro another writer adds,
+	// changes or deletes between your Get and this update is undone.
 	Macros *[]Macro `json:"macros,omitempty"`
 }
 
@@ -397,11 +397,20 @@ func (s *HostService) Create(ctx context.Context, req *CreateHostRequest) (int, 
 }
 
 // Update updates an existing host using PATCH.
+// A slice field set to a pointer to a nil slice is sent as an empty array,
+// because Centreon rejects null for these fields with HTTP 400; it clears the
+// field like a pointer to an empty slice. The caller's request is not modified.
 func (s *HostService) Update(ctx context.Context, id int, req *UpdateHostRequest) error {
 	if req == nil {
 		return errors.New("centreon: nil UpdateHostRequest")
 	}
-	return s.client.patch(ctx, fmt.Sprintf("/configuration/hosts/%d", id), req)
+	body := *req
+	body.CheckCommandArgs = ptrNilToEmpty(body.CheckCommandArgs)
+	body.Templates = ptrNilToEmpty(body.Templates)
+	body.Groups = ptrNilToEmpty(body.Groups)
+	body.Categories = ptrNilToEmpty(body.Categories)
+	body.Macros = ptrNilToEmpty(body.Macros)
+	return s.client.patch(ctx, fmt.Sprintf("/configuration/hosts/%d", id), &body)
 }
 
 // Delete deletes a host by ID.

@@ -25,10 +25,11 @@ type Token struct {
 	// Value is the token secret. The API returns it exactly once, in the Create
 	// response; List and All always leave it empty because the list endpoint
 	// omits the "token" key. Treat it as a credential: never log it and never
-	// store it in cleartext. The client itself never logs request or response
-	// bodies (see client.do and logDebug/logError, which log only method,
-	// redacted URL, status, and duration), so the secret cannot leak through
-	// client logging.
+	// store it in cleartext. The client never logs request bodies or success
+	// response bodies (see client.do and logDebug/logError). A logged *APIError
+	// can carry the raw error response body in its Message (see parseError). The
+	// secret is only in the 2xx Create response, so it cannot leak through client
+	// logging.
 	//
 	// Token redacts Value from its String and slog output (see String and
 	// LogValue), so "%v"/"%s" formatting and structured logging are safe. Note

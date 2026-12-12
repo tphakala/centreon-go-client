@@ -240,9 +240,10 @@ func TestTokenService_DeleteNotFound(t *testing.T) {
 
 // TestTokenService_CreateDoesNotLogSecret is a security regression guard: the
 // token secret returned by Create must never appear in any log record. The
-// client logs only method, redacted URL, status, and duration (no request or
-// response bodies), so this holds today; the test fails if a future change
-// starts logging bodies.
+// client logs no request bodies and no successful response bodies (only an
+// error response body can reach the log, through the logged APIError), so this
+// holds today; the test fails if a future change starts logging the Create
+// response.
 func TestTokenService_CreateDoesNotLogSecret(t *testing.T) {
 	const secret = "TOP-SECRET-TOKEN-VALUE-1234567890"
 	c, h := newLoggedClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

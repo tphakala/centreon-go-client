@@ -180,7 +180,9 @@ type UpdateServiceTemplateRequest struct {
 	// MacroDifference computation (PartialUpdateServiceTemplate.php:336-344
 	// in Centreon's src/Core/ServiceTemplate/Application/UseCase/PartialUpdateServiceTemplate,
 	// commit a7025e41, tag 25.10-latest). Leave Macros nil to keep the current
-	// macros untouched.
+	// macros untouched. The update carries no version check, so a macro another
+	// writer adds, changes or deletes between your Get and this update is
+	// undone.
 	Macros *[]Macro `json:"macros,omitempty"`
 }
 
@@ -236,7 +238,11 @@ func (s *ServiceTemplateService) Create(ctx context.Context, req CreateServiceTe
 }
 
 // Update updates an existing service template using PATCH.
+// Macros set to a pointer to a nil slice is sent as an empty array, because
+// Centreon rejects null for it with HTTP 400; it clears the direct macros like
+// a pointer to an empty slice.
 func (s *ServiceTemplateService) Update(ctx context.Context, id int, req UpdateServiceTemplateRequest) error {
+	req.Macros = ptrNilToEmpty(req.Macros)
 	return s.client.patch(ctx, fmt.Sprintf("/configuration/services/templates/%d", id), req)
 }
 
