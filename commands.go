@@ -156,14 +156,6 @@ type CreateCommandRequest struct {
 	IsShell     bool        `json:"is_shell"`
 }
 
-// legacyCreateCommandBody is the Centreon 25.10 create body.
-type legacyCreateCommandBody struct {
-	Name        string `json:"name"`
-	Type        int    `json:"type"`
-	CommandLine string `json:"command_line"`
-	IsShell     bool   `json:"is_shell"`
-}
-
 // apiPlatformCreateCommandBody is the Centreon 26.10 create body.
 type apiPlatformCreateCommandBody struct {
 	Name           string `json:"name"`
@@ -220,9 +212,8 @@ func (s *CommandService) Create(ctx context.Context, req CreateCommandRequest) (
 	if err != nil {
 		return nil, err
 	}
-	var body any = legacyCreateCommandBody{
-		Name: req.Name, Type: int(req.Type), CommandLine: req.CommandLine, IsShell: req.IsShell,
-	}
+	// Centreon 25.10 takes the request as it is: CommandType marshals as an integer.
+	var body any = req
 	if modern {
 		name, ok := req.Type.apiName()
 		if !ok {

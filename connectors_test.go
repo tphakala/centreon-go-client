@@ -8,13 +8,10 @@ import (
 // connectorsLDBody is a 26.10 connector collection: JSON-LD, with no commands
 // key on its members.
 func connectorsLDBody() map[string]any {
-	return map[string]any{
-		"@type":      "Collection",
-		"totalItems": 7,
-		"member": []map[string]any{
-			{"@id": "/centreon/api/configuration/connectors/1", "@type": "Connector", "id": 1, "name": "Perl Connector", "command_line": "perl", "description": "", "is_activated": true},
-		},
-	}
+	return ldCollection(7, map[string]any{
+		"@id": "/centreon/api/configuration/connectors/1", "@type": "Connector", "id": 1, "name": "Perl Connector",
+		"command_line": "perl", "description": "", "is_activated": true,
+	})
 }
 
 func TestConnectorService_List(t *testing.T) {

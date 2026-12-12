@@ -270,12 +270,7 @@ func listCollection[T any](
 		return &ListResponse[T]{}, err
 	}
 	if !modern {
-		var resp ListResponse[T]
-		err := c.list(ctx, path, opts, &resp)
-		if isShapeMismatch(err) {
-			c.forgetServerVersion(used)
-		}
-		return &resp, err
+		return legacyList[T](ctx, c, path, used, opts)
 	}
 
 	o := applyOptions(opts)
@@ -306,6 +301,19 @@ func listCollection[T any](
 	}, nil
 }
 
+// legacyList is the list request of Centreon before 26.10. A body in the other
+// format means the version used was wrong, so it is forgotten.
+func legacyList[T any](
+	ctx context.Context, c *Client, path string, used ComponentVersion, opts []ListOption,
+) (*ListResponse[T], error) {
+	var resp ListResponse[T]
+	err := c.list(ctx, path, opts, &resp)
+	if isShapeMismatch(err) {
+		c.forgetServerVersion(used)
+	}
+	return &resp, err
+}
+
 // getVersioned fetches one resource by id. From Centreon 26.10 it uses the
 // per-id route; before that there is none, so it falls back to a filtered list
 // lookup. A missing resource is a *NotFoundError on both. One version decision
@@ -316,15 +324,9 @@ func getVersioned[T any](ctx context.Context, c *Client, path string, id int, re
 		return nil, err
 	}
 	if !modern {
-		legacyList := func(ctx context.Context, opts ...ListOption) (*ListResponse[T], error) {
-			var resp ListResponse[T]
-			err := c.list(ctx, path, opts, &resp)
-			if isShapeMismatch(err) {
-				c.forgetServerVersion(used)
-			}
-			return &resp, err
-		}
-		return getByID(ctx, legacyList, resource, id)
+		return getByID(ctx, func(ctx context.Context, opts ...ListOption) (*ListResponse[T], error) {
+			return legacyList[T](ctx, c, path, used, opts)
+		}, resource, id)
 	}
 
 	var v T

@@ -104,14 +104,19 @@ type PlatformService struct {
 // version the client caches for the commands and connectors endpoints, so
 // those make no probe of their own.
 func (s *PlatformService) Versions(ctx context.Context) (*PlatformVersions, error) {
+	return s.client.fetchVersions(ctx)
+}
+
+// fetchVersions requests GET /platform/versions and caches the Web version.
+func (c *Client) fetchVersions(ctx context.Context) (*PlatformVersions, error) {
 	var result PlatformVersions
-	if err := s.client.get(ctx, "/platform/versions", &result); err != nil {
+	if err := c.get(ctx, "/platform/versions", &result); err != nil {
 		return nil, err
 	}
 	web := result.Web
-	s.client.mu.Lock()
-	s.client.serverWeb = &web
-	s.client.mu.Unlock()
+	c.mu.Lock()
+	c.serverWeb = &web
+	c.mu.Unlock()
 	return &result, nil
 }
 
@@ -142,7 +147,7 @@ func (c *Client) serverVersion(ctx context.Context) (ComponentVersion, error) {
 	if v, ok := c.cachedServerVersion(); ok {
 		return v, nil
 	}
-	versions, err := c.Platform.Versions(ctx)
+	versions, err := c.fetchVersions(ctx)
 	if err != nil {
 		return ComponentVersion{}, fmt.Errorf("centreon: detect Centreon version: %w", err)
 	}
