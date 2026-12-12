@@ -18,7 +18,7 @@ fi
 
 # Run go vet
 echo "Running go vet..."
-go vet ./...
+go vet -tags integration,ruleguard ./...
 
 # Run tests
 echo "Running tests..."
