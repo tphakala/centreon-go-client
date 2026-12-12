@@ -32,8 +32,8 @@
 // All list endpoints support pagination, search filters, and sorting:
 //
 //	resp, err := client.Hosts.List(ctx,
-//	    centreon.WithSearch(centreon.Eq("host.name", "prod-01")),
-//	    centreon.WithSort(map[string]string{"host.name": "ASC"}),
+//	    centreon.WithSearch(centreon.Eq("name", "prod-01")),
+//	    centreon.WithSort(map[string]string{"name": "ASC"}),
 //	    centreon.WithLimit(50),
 //	)
 //
@@ -48,26 +48,29 @@
 //
 // # Search Filters
 //
-// Build search queries using the fluent filter API with 12 operators:
+// Build search queries using the fluent filter API:
 //
 //	filter := centreon.And(
-//	    centreon.Lk("host.name", "prod-%"),
-//	    centreon.Gt("host.id", 100),
+//	    centreon.Lk("name", "prod-%"),
+//	    centreon.Gt("id", 100),
 //	)
 //
 // Available operators: [Eq], [Neq], [Lt], [Le], [Gt], [Ge], [Lk], [Nk], [In], [Ni], [Rg].
 // Combine with [And] and [Or].
 //
+// Field names depend on the endpoint: for example, [HostService.List] takes
+// "name", while [MonitoringResourceService.List] takes "host.name".
+//
 // # Update Patterns
 //
 // Resources use either PATCH (partial update) or PUT (full replacement):
 //
-//	// PATCH — only specified fields are changed
+//	// PATCH: only specified fields are changed
 //	client.Hosts.Update(ctx, id, &centreon.UpdateHostRequest{
 //	    Alias: new("updated"),
 //	})
 //
-//	// PUT — all fields are sent
+//	// PUT: all fields are sent
 //	client.HostGroups.Update(ctx, id, centreon.UpdateHostGroupRequest{
 //	    Name:  "linux-servers",
 //	    Alias: "Linux Servers",

@@ -23,7 +23,7 @@
 //	timeperiods        List time periods
 //	users              List users
 //	commands           List commands (first 10)
-//	search <resource> <field> <pattern>  Search with filter (e.g., search hosts host.name prod-%)
+//	search <resource> <field> <pattern>  Search with filter (e.g., search hosts name prod-%)
 //	raw <method> <path>                  Raw API call (e.g., raw GET /configuration/hosts)
 package main
 
@@ -332,7 +332,7 @@ func cmdRaw(ctx context.Context, client *centreon.Client, method, path string) {
 		}
 		_ = resp
 		// For true raw access, print a note
-		fmt.Printf("Raw API calls not directly supported — use specific commands instead.\n")
+		fmt.Printf("Raw API calls not directly supported; use specific commands instead.\n")
 		fmt.Printf("Tip: CENTREON_DEBUG=1 shows request/response details.\n")
 		_ = result
 	default:

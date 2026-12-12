@@ -61,8 +61,8 @@ func ExampleHostService_List() {
 
 	// List hosts with search filter and sorting
 	resp, err := client.Hosts.List(ctx,
-		centreon.WithSearch(centreon.Lk("host.name", "prod-%")),
-		centreon.WithSort(map[string]string{"host.name": "ASC"}),
+		centreon.WithSearch(centreon.Lk("name", "prod-%")),
+		centreon.WithSort(map[string]string{"name": "ASC"}),
 		centreon.WithLimit(50),
 	)
 	if err != nil {
@@ -113,7 +113,7 @@ func ExampleHostService_Update() {
 		centreon.WithAPIToken("token"),
 	)
 
-	// PATCH — only specified fields are changed
+	// PATCH: only specified fields are changed
 	err := client.Hosts.Update(ctx, 42, &centreon.UpdateHostRequest{
 		Alias: new("Production Server"),
 	})
@@ -152,10 +152,10 @@ func ExampleHostService_Get() {
 func ExampleAnd() {
 	// Complex search: prod hosts in a specific address range
 	filter := centreon.And(
-		centreon.Lk("host.name", "prod-%"),
+		centreon.Lk("name", "prod-%"),
 		centreon.Or(
-			centreon.Lk("host.address", "10.0.%"),
-			centreon.Lk("host.address", "192.168.%"),
+			centreon.Lk("address", "10.0.%"),
+			centreon.Lk("address", "192.168.%"),
 		),
 	)
 	_ = filter // use with centreon.WithSearch(filter)
