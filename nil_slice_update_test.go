@@ -91,3 +91,36 @@ func TestUpdateNilSlicePointersSendEmptyArrays(t *testing.T) {
 		t.Error("Update modified the caller's slices")
 	}
 }
+
+// TestUpdateDoesNotModifyCallerRequest checks that HostService.Update and
+// ServiceService.Update normalize a copy: the caller's request keeps its
+// pointers to nil slices after the call.
+func TestUpdateDoesNotModifyCallerRequest(t *testing.T) {
+	mux, c := newTestMux(t)
+	mux.HandleFunc("PATCH /centreon/api/latest/configuration/hosts/1", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("PATCH /centreon/api/latest/configuration/services/1", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	var macros []Macro
+	var ints []int
+	hostReq := &UpdateHostRequest{Macros: &macros, Templates: &ints}
+	hostMacros, hostTemplates := hostReq.Macros, hostReq.Templates
+	if err := c.Hosts.Update(t.Context(), 1, hostReq); err != nil {
+		t.Fatalf("Hosts.Update: %v", err)
+	}
+	if hostReq.Macros != hostMacros || hostReq.Templates != hostTemplates || *hostReq.Macros != nil || *hostReq.Templates != nil {
+		t.Error("Hosts.Update modified the caller's request")
+	}
+
+	svcReq := &UpdateServiceRequest{Macros: &macros, ServiceGroups: &ints}
+	svcMacros, svcGroups := svcReq.Macros, svcReq.ServiceGroups
+	if err := c.Services.Update(t.Context(), 1, svcReq); err != nil {
+		t.Fatalf("Services.Update: %v", err)
+	}
+	if svcReq.Macros != svcMacros || svcReq.ServiceGroups != svcGroups || *svcReq.Macros != nil || *svcReq.ServiceGroups != nil {
+		t.Error("Services.Update modified the caller's request")
+	}
+}
