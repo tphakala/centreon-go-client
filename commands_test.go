@@ -125,6 +125,8 @@ func TestCommandService_List_APIPlatform(t *testing.T) {
 			t.Errorf("IsLocked = %v, want nil on 26.10", *cmd.IsLocked)
 		}
 		wantIntPtr(t, "UsedHostsCount", cmd.UsedHostsCount, 1)
+		wantIntPtr(t, "UsedHostTemplatesCount", cmd.UsedHostTemplatesCount, 0)
+		wantIntPtr(t, "UsedServicesCount", cmd.UsedServicesCount, 2)
 		wantIntPtr(t, "UsedServiceTemplatesCount", cmd.UsedServiceTemplatesCount, 3)
 		wantBoolPtr(t, "IsFromMonitoringConnector", cmd.IsFromMonitoringConnector, false)
 	})
@@ -209,6 +211,14 @@ func TestCommandService_Create(t *testing.T) {
 			check: checkAPIPlatformCreated,
 		},
 		{
+			name:  "26.10 sends is_shell_enabled false for the default request",
+			major: "26", minor: "10",
+			req:      CreateCommandRequest{Name: "go-check", Type: CommandTypeCheck, CommandLine: "/check"},
+			wantBody: map[string]any{"name": "go-check", "type": "Check", "command_line": "/check", "is_shell_enabled": false},
+			response: map[string]any{"id": 44, "name": "go-check", "type": "Check", "command_line": "/check", "is_shell_enabled": false, "is_activated": true},
+			check:    checkAPIPlatformShellOff,
+		},
+		{
 			name:  "26.10 rejects an unknown type before sending",
 			major: "26", minor: "10",
 			req:     CreateCommandRequest{Name: "x", Type: CommandType(9), CommandLine: "/x"},
@@ -251,6 +261,12 @@ func runCreateCommandCase(t *testing.T, tc *createCommandCase) {
 		t.Fatalf("Create: %v", err)
 	}
 	tc.check(t, cmd)
+}
+
+func checkAPIPlatformShellOff(t *testing.T, cmd *Command) {
+	t.Helper()
+	wantInt(t, "ID", cmd.ID, 44)
+	wantBoolPtr(t, "IsShell", cmd.IsShell, false)
 }
 
 func checkLegacyCreated(t *testing.T, cmd *Command) {

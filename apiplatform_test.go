@@ -70,6 +70,8 @@ func TestCollectionQuery_RejectsUnsupportedOptions(t *testing.T) {
 		{"empty name", commandsCollection, []ListOption{WithSearch(Eq("name", ""))}},
 		{"in without values", commandsCollection, []ListOption{WithSearch(In("name"))}},
 		{"duplicate key", commandsCollection, []ListOption{WithSearch(And(Eq("name", "a"), Eq("name", "b")))}},
+		{"eq and in on one field", commandsCollection, []ListOption{WithSearch(And(Eq("name", "a"), In("name", "b", "c")))}},
+		{"two lk on one field", commandsCollection, []ListOption{WithSearch(And(Lk("name", "%a%"), Lk("name", "%b%")))}},
 		{"duplicate key in nested and", commandsCollection, []ListOption{WithSearch(And(Eq("name", "a"), And(Eq("name", "b"))))}},
 		{"duplicate plain key", commandsCollection, []ListOption{WithSearch(And(Eq("type", CommandTypeCheck), In("type", CommandTypeNotification)))}},
 		{"commands id field", commandsCollection, []ListOption{WithSearch(Eq("id", 1))}},

@@ -1,6 +1,7 @@
 package centreon
 
 import (
+	"errors"
 	"net/http"
 	"testing"
 )
@@ -110,6 +111,7 @@ func TestConnectorService_Get(t *testing.T) {
 		name         string
 		major, minor string
 		serve        func(t *testing.T, w http.ResponseWriter, r *http.Request)
+		wantNotFound bool
 	}{
 		{
 			name: "26.10 per-id route", major: "26", minor: "10",
@@ -117,6 +119,12 @@ func TestConnectorService_Get(t *testing.T) {
 				t.Helper()
 				wantStr(t, "path", r.URL.Path, "/centreon/api/latest/configuration/connectors/1")
 				writeJSON(w, http.StatusOK, map[string]any{"id": 1, "name": "Perl Connector", "command_line": "perl", "description": "", "is_activated": true})
+			},
+		},
+		{
+			name: "26.10 missing connector", major: "26", minor: "10", wantNotFound: true,
+			serve: func(_ *testing.T, w http.ResponseWriter, _ *http.Request) {
+				writeJSON(w, http.StatusNotFound, map[string]any{"code": 0, "message": "Resource not found."})
 			},
 		},
 		{
@@ -141,6 +149,15 @@ func TestConnectorService_Get(t *testing.T) {
 			mux.HandleFunc("GET /centreon/api/latest/configuration/connectors/1", handler)
 
 			got, err := c.Connectors.Get(t.Context(), 1)
+			if tc.wantNotFound {
+				nf, ok := errors.AsType[*NotFoundError](err)
+				if !ok {
+					t.Fatalf("Get error = %v, want *NotFoundError", err)
+				}
+				wantStr(t, "Resource", nf.Resource, "connector")
+				wantInt(t, "ID", nf.ID, 1)
+				return
+			}
 			if err != nil {
 				t.Fatalf("Get: %v", err)
 			}
