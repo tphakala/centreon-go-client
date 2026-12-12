@@ -33,7 +33,7 @@ client, err := centreon.NewClient("https://centreon.example.com",
 |--------|---------|
 | `WithCredentials(user, password)` | Session login |
 | `WithAPIToken(token)` | Use an existing token |
-| `WithVersion(version)` | API version, for example `"v24.04"`. Defaults to `latest`; pin it to avoid breaking changes. On Centreon 26.10 the commands and connectors routes exist only under `latest`. |
+| `WithVersion(version)` | API version, for example `"v24.04"`. Defaults to `latest`; pin it to avoid breaking changes. On Centreon 26.10.2 the commands route exists only under `latest`; the connectors route was not checked. |
 | `WithTimeout(duration)` | HTTP timeout, 30 seconds by default |
 | `WithHTTPClient(client)` | Use your own `*http.Client` |
 | `WithInsecureTLS()` | Skip certificate verification, for test servers only |
@@ -90,7 +90,7 @@ if err == nil && versions.AtLeast(25, 10) {
 }
 ```
 
-The commands and connectors endpoints changed in Centreon 26.10, so the client reads the version itself before using them. It makes one `GET /platform/versions` per client and caches the result, and a successful `Platform.Versions` call fills the cache too.
+The commands and connectors endpoints changed in Centreon 26.10, so the client reads the version itself before using them. It requests `GET /platform/versions` once and caches the result, and a successful `Platform.Versions` call fills the cache too. A failed request for the version is not cached. A commands or connectors response in the wrong format for the cached version, a routing 404 from `Get`, and a 400 from `Create` each drop it, so the next call requests it again.
 
 Use `AtLeast` rather than comparing the version fields yourself. They are strings, and `"9"` sorts after `"10"`. An unknown version counts as too old.
 

@@ -104,7 +104,7 @@ macros, err := client.Hosts.ResolveMacros(ctx, hostID)
 
 #### Commands and connectors on 26.10
 
-Centreon 26.10 changed the commands and connectors endpoints, and the client picks the right request format by reading the server version once. One `Command` type covers both:
+Centreon 26.10 changed the commands and connectors endpoints, and the client picks the right request format by reading the server version and caching it. One `Command` type covers both:
 
 - `Type` is a `CommandType`. It decodes the integer that 25.10 sends and the name that 26.10 sends (`"Check"`). A name the client does not know decodes to `CommandTypeUnknown`.
 - A field one version does not send is a pointer, and nil means the server did not send it. `IsShell` is nil in a 26.10 list, and `IsLocked` is nil on 26.10. The 26.10 list adds `IsFromMonitoringConnector` and the `Used*Count` fields.
