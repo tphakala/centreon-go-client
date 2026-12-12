@@ -124,9 +124,10 @@ type HostTemplateDetail struct {
 
 // CreateHostTemplateRequest is the request body for creating a host template.
 type CreateHostTemplateRequest struct {
-	Name           string `json:"name"`
-	Alias          string `json:"alias,omitzero"`
-	CheckCommandID int    `json:"check_command_id,omitzero"`
+	Name           string  `json:"name"`
+	Alias          string  `json:"alias,omitzero"`
+	CheckCommandID int     `json:"check_command_id,omitzero"`
+	Macros         []Macro `json:"macros,omitzero"`
 }
 
 // UpdateHostTemplateRequest is the request body for updating a host template (PATCH).
@@ -139,6 +140,13 @@ type UpdateHostTemplateRequest struct {
 	NormalCheckInterval *int    `json:"normal_check_interval,omitempty"`
 	RetryCheckInterval  *int    `json:"retry_check_interval,omitempty"`
 	IsLocked            *bool   `json:"is_locked,omitempty"`
+	// Macros replaces the full set of macros defined directly on the template.
+	// The rules are those of UpdateHostRequest.Macros: Centreon runs the same
+	// MacroDifference computation (PartialUpdateHostTemplate.php:439-446
+	// in Centreon's src/Core/HostTemplate/Application/UseCase/PartialUpdateHostTemplate,
+	// commit a7025e41, tag 25.10-latest). Leave Macros nil to keep the current
+	// macros untouched.
+	Macros *[]Macro `json:"macros,omitempty"`
 }
 
 // HostTemplateService provides host template configuration operations.

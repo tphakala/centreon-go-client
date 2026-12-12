@@ -217,7 +217,9 @@ type UpdateServiceRequest struct {
 	// Centreon also drops a sent macro that equals the inherited one (same file,
 	// :189-195). Send password macros you are not changing with
 	// KeepStoredPassword (see ServiceMacro.ToMacro). Leave Macros nil to keep
-	// the current macros untouched.
+	// the current macros untouched. The update carries no version check, so a
+	// macro another writer adds or changes between your Get and this update is
+	// lost.
 	Macros *[]Macro `json:"macros,omitempty"`
 }
 
