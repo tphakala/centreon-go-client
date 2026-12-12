@@ -171,7 +171,9 @@ type UpdateHostTemplateRequest struct {
 	// MacroDifference computation (PartialUpdateHostTemplate.php:439-446
 	// in Centreon's src/Core/HostTemplate/Application/UseCase/PartialUpdateHostTemplate,
 	// commit a7025e41, tag 25.10-latest). Leave Macros nil to keep the current
-	// macros untouched.
+	// macros untouched. The update carries no version check, so a macro another
+	// writer adds, changes or deletes between your Get and this update is
+	// undone.
 	Macros *[]Macro `json:"macros,omitempty"`
 }
 
@@ -227,7 +229,11 @@ func (s *HostTemplateService) Create(ctx context.Context, req CreateHostTemplate
 }
 
 // Update updates an existing host template using PATCH.
+// Macros set to a pointer to a nil slice is sent as an empty array, because
+// Centreon rejects null for it with HTTP 400; it clears the direct macros like
+// a pointer to an empty slice.
 func (s *HostTemplateService) Update(ctx context.Context, id int, req UpdateHostTemplateRequest) error {
+	req.Macros = ptrNilToEmpty(req.Macros)
 	return s.client.patch(ctx, fmt.Sprintf("/configuration/hosts/templates/%d", id), req)
 }
 

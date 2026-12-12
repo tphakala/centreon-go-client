@@ -75,7 +75,7 @@ for _, m := range detail.Macros {
 err = client.Hosts.Update(ctx, hostID, &centreon.UpdateHostRequest{Macros: &macros})
 ```
 
-The update carries no version check, so a macro another writer adds or changes between your read and your update is lost.
+The update carries no version check, so a macro another writer adds, changes or deletes between your read and your update is undone.
 
 Centreon hides password values on read. `ToMacro` handles that by setting `KeepStoredPassword`, which tells Centreon to keep the stored password. Use it only with `IsPassword` and an empty `Value`; any other combination is an error.
 

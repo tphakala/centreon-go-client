@@ -32,3 +32,23 @@ func TestNilToEmpty(t *testing.T) {
 		})
 	}
 }
+
+func TestPtrNilToEmpty(t *testing.T) {
+	if got := ptrNilToEmpty[int](nil); got != nil {
+		t.Errorf("ptrNilToEmpty(nil) = %v, want nil (field not set)", got)
+	}
+
+	var nilSlice []int
+	got := ptrNilToEmpty(&nilSlice)
+	if got == nil || *got == nil || len(*got) != 0 {
+		t.Errorf("ptrNilToEmpty(&nil) = %v, want a pointer to an empty non-nil slice", got)
+	}
+	if nilSlice != nil {
+		t.Error("ptrNilToEmpty modified the caller's slice")
+	}
+
+	set := []int{1}
+	if got := ptrNilToEmpty(&set); got != &set {
+		t.Error("ptrNilToEmpty(&non-nil) returned a different pointer, want the same one")
+	}
+}

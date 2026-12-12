@@ -8,3 +8,15 @@ func nilToEmpty[T any](s []T) []T {
 	}
 	return s
 }
+
+// ptrNilToEmpty returns a pointer to an empty slice when p points to a nil
+// slice, so an optional PATCH array field the caller set marshals to `[]`
+// rather than `null`. A nil p (field not set) and a non-nil slice are
+// returned unchanged; the caller's slice is never modified.
+func ptrNilToEmpty[T any](p *[]T) *[]T {
+	if p != nil && *p == nil {
+		empty := []T{}
+		return &empty
+	}
+	return p
+}
