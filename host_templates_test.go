@@ -452,6 +452,25 @@ func TestHostTemplateService_Create_Macros(t *testing.T) {
 	}
 }
 
+func TestHostTemplateService_Create_NoMacrosOmitsKey(t *testing.T) {
+	mux, c := newTestMux(t)
+
+	mux.HandleFunc("POST /centreon/api/latest/configuration/hosts/templates", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		if got, ok := body["macros"]; ok {
+			t.Errorf("unexpected macros key in POST body: %s", got)
+		}
+		writeJSON(w, http.StatusCreated, map[string]int{"id": 22})
+	})
+
+	if _, err := c.HostTemplates.Create(t.Context(), CreateHostTemplateRequest{Name: "tpl-plain"}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+}
+
 func TestHostTemplateService_Update_Macros(t *testing.T) {
 	tests := []struct {
 		name   string
