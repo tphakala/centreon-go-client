@@ -16,3 +16,8 @@ updates:
     labels:
       - dependencies
       - ci
+    # One pull request for all action version updates.
+    groups:
+      github-actions:
+        patterns:
+          - "*"
