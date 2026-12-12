@@ -25,6 +25,8 @@ func TestAdministrationParametersService_Get(t *testing.T) {
 			"monitoring_default_downtime_fixed":                      true,
 			"monitoring_default_downtime_with_services":              false,
 			"is_resource_status_full_search_enabled":                 true,
+			"is_additive_inheritance_enabled":                        true,
+			"monitoring_interval_length":                             60,
 		})
 	})
 
@@ -43,6 +45,8 @@ func TestAdministrationParametersService_Get(t *testing.T) {
 	wantBool(t, "MonitoringDefaultDowntimeFixed", got.MonitoringDefaultDowntimeFixed, true)
 	wantBool(t, "MonitoringDefaultDowntimeWithServices", got.MonitoringDefaultDowntimeWithServices, false)
 	wantBool(t, "IsResourceStatusFullSearchEnabled", got.IsResourceStatusFullSearchEnabled, true)
+	wantBoolPtr(t, "IsAdditiveInheritanceEnabled", got.IsAdditiveInheritanceEnabled, true)
+	wantIntPtr(t, "MonitoringIntervalLength", got.MonitoringIntervalLength, 60)
 }
 
 func TestAdministrationParametersService_Get_Error(t *testing.T) {

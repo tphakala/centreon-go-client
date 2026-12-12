@@ -9,35 +9,48 @@ import (
 // connector) as returned by GET /configuration/connectors. It resolves the
 // connector reference carried by commands.
 type Connector struct {
-	ID          int                `json:"id"`
-	Name        string             `json:"name"`
-	CommandLine string             `json:"command_line"`
-	Description *string            `json:"description"`
+	ID          int     `json:"id"`
+	Name        string  `json:"name"`
+	CommandLine string  `json:"command_line"`
+	Description *string `json:"description"`
+	// Commands is sent by Centreon 25.10 lists only; it is nil on 26.10.
 	Commands    []ConnectorCommand `json:"commands,omitzero"`
 	IsActivated bool               `json:"is_activated"`
 }
 
 // ConnectorCommand is a lightweight reference to a command that uses a
 // connector, as returned in Connector.Commands. Type is the Centreon command
-// type (for example 2 for a check command).
+// type (for example CommandTypeCheck).
 type ConnectorCommand struct {
-	ID   int    `json:"id"`
-	Type int    `json:"type"`
-	Name string `json:"name"`
+	ID   int         `json:"id"`
+	Type CommandType `json:"type"`
+	Name string      `json:"name"`
 }
 
 // ConnectorService provides read-only connector operations. The Centreon Web
-// v2 API exposes connectors as a list-only collection: there is no per-id or
-// write route (POST returns HTTP 405).
+// v2 API has no write route for connectors (POST returns HTTP 405). Get uses the
+// per-id route on Centreon 26.10 and later, and a filtered list lookup on
+// earlier versions.
 type ConnectorService struct {
 	client *Client
 }
 
 // List returns a paginated list of connectors.
+//
+// On Centreon 26.10 the endpoint filters on "id" (Eq, In) and "name" (Eq, In,
+// and Lk as a %...% pattern), combined with And on different fields or
+// operators, and has no sort. Anything else returns an error wrapping
+// ErrUnsupportedListOption before a request is sent, because the server would
+// otherwise ignore it and return every connector. See "Commands and connectors
+// on Centreon 26.10" in doc/querying.md.
 func (s *ConnectorService) List(ctx context.Context, opts ...ListOption) (*ListResponse[Connector], error) {
-	var resp ListResponse[Connector]
-	err := s.client.list(ctx, "/configuration/connectors", opts, &resp)
-	return &resp, err
+	return listCollection[Connector](ctx, s.client, "/configuration/connectors", connectorsCollection, opts)
+}
+
+// Get returns one connector by ID. A missing connector is a *NotFoundError on
+// every Centreon version.
+func (s *ConnectorService) Get(ctx context.Context, id int) (*Connector, error) {
+	return getVersioned[Connector](ctx, s.client, "/configuration/connectors", id, "connector")
 }
 
 // All returns an iterator over all connectors.

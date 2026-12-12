@@ -53,6 +53,15 @@ func (e *APIError) IsRouteNotFound() bool {
 		strings.HasPrefix(e.Message, routeNotFoundPrefix)
 }
 
+// ErrUnsupportedListOption is wrapped by the error a list method returns when
+// a ListOption cannot be sent to the connected Centreon with the meaning the
+// caller gave it. The commands and connectors endpoints on Centreon 26.10 ignore
+// filters they do not know and return every row, so the client refuses such an
+// option before sending anything instead of returning unfiltered results. Test
+// for it with errors.Is. See "Commands and connectors on Centreon 26.10" in
+// doc/querying.md for the supported subset.
+var ErrUnsupportedListOption = errors.New("centreon: list option not supported by this endpoint")
+
 // NotFoundError indicates a resource was not found via filtered list lookup.
 type NotFoundError struct {
 	Resource string

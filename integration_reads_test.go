@@ -41,6 +41,15 @@ func TestIntegration_AdministrationParameters(t *testing.T) {
 	if p.MonitoringDefaultRefreshInterval <= 0 {
 		t.Errorf("MonitoringDefaultRefreshInterval = %d, want > 0 (possible tag mismatch)", p.MonitoringDefaultRefreshInterval)
 	}
+	// The two fields added in 26.10 are sent by 26.10 and later.
+	if isAPIPlatformServer(t, client) {
+		if p.IsAdditiveInheritanceEnabled == nil {
+			t.Error("IsAdditiveInheritanceEnabled = nil on 26.10, want a value")
+		}
+		if p.MonitoringIntervalLength == nil {
+			t.Error("MonitoringIntervalLength = nil on 26.10, want a value")
+		}
+	}
 	t.Logf("downtime_duration=%d refresh=%d", p.MonitoringDefaultDowntimeDuration, p.MonitoringDefaultRefreshInterval)
 }
 

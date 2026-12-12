@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -241,4 +242,22 @@ func newLoggedClient(t *testing.T, handler http.Handler) (*Client, *recordingHan
 		t.Fatalf("NewClient: %v", err)
 	}
 	return c, h
+}
+
+// serveVersion registers GET /platform/versions on mux, answering with the
+// given Centreon Web major and minor, and returns a counter of the requests it
+// served. Tests that exercise the commands or connectors endpoints need it
+// because those pick their request dialect from the server version.
+func serveVersion(t *testing.T, mux *http.ServeMux, major, minor string) *atomic.Int32 {
+	t.Helper()
+	var hits atomic.Int32
+	mux.HandleFunc("GET /centreon/api/latest/platform/versions", func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"web":     map[string]any{"version": major + "." + minor + ".0", "major": major, "minor": minor, "fix": "0"},
+			"modules": map[string]any{},
+			"widgets": map[string]any{},
+		})
+	})
+	return &hits
 }

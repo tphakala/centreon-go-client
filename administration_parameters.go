@@ -3,10 +3,11 @@ package centreon
 import "context"
 
 // AdministrationParameters is the response of GET /administration/parameters on
-// Centreon Web 25.10.x: the global monitoring default parameters shown on the
-// administration parameters page. Every field is a plain int or bool; none is
-// nullable on the wire (live-verified against 25.10.16), so no pointers are
-// needed. Durations and intervals are in seconds.
+// Centreon Web: the global monitoring default parameters shown on the
+// administration parameters page. The 25.10 fields are plain ints and bools,
+// always present and never null (live-verified against 25.10.16). The two fields
+// added in 26.10 are pointers, and nil means the server did not send them
+// (Centreon 25.10 and earlier). Durations and intervals are in seconds.
 type AdministrationParameters struct {
 	MonitoringDefaultDowntimeDuration                 int  `json:"monitoring_default_downtime_duration"`
 	MonitoringDefaultRefreshInterval                  int  `json:"monitoring_default_refresh_interval"`
@@ -19,6 +20,13 @@ type AdministrationParameters struct {
 	MonitoringDefaultDowntimeFixed                    bool `json:"monitoring_default_downtime_fixed"`
 	MonitoringDefaultDowntimeWithServices             bool `json:"monitoring_default_downtime_with_services"`
 	IsResourceStatusFullSearchEnabled                 bool `json:"is_resource_status_full_search_enabled"`
+
+	// IsAdditiveInheritanceEnabled and MonitoringIntervalLength are sent by
+	// Centreon 26.10 and later (live 26.10.2: false and 60). The unit of
+	// MonitoringIntervalLength is NOT MEASURED; it is the engine interval
+	// length unit.
+	IsAdditiveInheritanceEnabled *bool `json:"is_additive_inheritance_enabled"`
+	MonitoringIntervalLength     *int  `json:"monitoring_interval_length"`
 }
 
 // AdministrationParametersService provides read-only access to the global

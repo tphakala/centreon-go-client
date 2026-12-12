@@ -166,7 +166,97 @@ func TestIntegration_ListCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Commands.List: %v", err)
 	}
+	// Every install ships commands. A zero total here would mean the 26.10
+	// JSON-LD totalItems was not mapped.
+	if len(resp.Result) == 0 {
+		t.Fatal("Commands.List returned no commands, want at least one")
+	}
+	if resp.Meta.Total < len(resp.Result) {
+		t.Errorf("Meta.Total = %d, want >= %d (the page length)", resp.Meta.Total, len(resp.Result))
+	}
 	t.Logf("Found %d commands (total: %d)", len(resp.Result), resp.Meta.Total)
+}
+
+// TestIntegration_CommandsFilters pins, against the live server, that the
+// options the client accepts for commands return the rows they should on each
+// Centreon version. The 26.10 server ignores filters it does not understand, so
+// a wrong translation would not fail, it would return everything.
+func TestIntegration_CommandsFilters(t *testing.T) {
+	client := newIntegrationClient(t)
+	ctx := t.Context()
+
+	first, err := client.Commands.List(ctx, WithLimit(5))
+	if err != nil {
+		t.Fatalf("Commands.List: %v", err)
+	}
+	if len(first.Result) == 0 {
+		t.Skip("no commands to filter")
+	}
+	n := first.Result[0].Name
+	if len(n) < 3 {
+		t.Skipf("command name %q too short to build a substring pattern", n)
+	}
+
+	eq, err := client.Commands.List(ctx, WithSearch(Eq("name", n)))
+	if err != nil {
+		t.Fatalf("Eq name: %v", err)
+	}
+	if len(eq.Result) == 0 {
+		t.Errorf("Eq name %q returned no rows", n)
+	}
+	requireCommands(t, "Eq name", eq.Result, func(c *Command) bool { return c.Name == n })
+
+	lk, err := client.Commands.List(ctx, WithSearch(Lk("name", "%"+n[1:len(n)-1]+"%")), WithLimit(200))
+	if err != nil {
+		t.Fatalf("Lk name: %v", err)
+	}
+	if !slices.ContainsFunc(lk.Result, func(c Command) bool { return c.Name == n }) {
+		t.Errorf("Lk name containing %q did not return %q", n[1:len(n)-1], n)
+	}
+
+	notif, err := client.Commands.List(ctx, WithSearch(Eq("type", CommandTypeNotification)), WithLimit(200))
+	if err != nil {
+		t.Fatalf("Eq type: %v", err)
+	}
+	requireCommands(t, "Eq type Notification", notif.Result, func(c *Command) bool { return c.Type == CommandTypeNotification })
+
+	sorted, err := client.Commands.List(ctx, WithSort(map[string]string{"name": "DESC"}), WithLimit(200))
+	if err != nil {
+		t.Fatalf("sort name DESC: %v", err)
+	}
+	for i := 1; i < len(sorted.Result); i++ {
+		if strings.ToLower(sorted.Result[i-1].Name) < strings.ToLower(sorted.Result[i].Name) {
+			t.Errorf("sort name DESC: %q comes before %q", sorted.Result[i-1].Name, sorted.Result[i].Name)
+		}
+	}
+
+	// Only 26.10 translates the search, so only it can refuse an operator.
+	if isAPIPlatformServer(t, client) {
+		if _, err := client.Commands.List(ctx, WithSearch(Neq("name", n))); !errors.Is(err, ErrUnsupportedListOption) {
+			t.Errorf("Neq name error = %v, want ErrUnsupportedListOption", err)
+		}
+	}
+}
+
+// requireCommands reports every command in got that does not satisfy ok.
+func requireCommands(t *testing.T, what string, got []Command, ok func(*Command) bool) {
+	t.Helper()
+	for i := range got {
+		if !ok(&got[i]) {
+			t.Errorf("%s returned %q (type %v)", what, got[i].Name, got[i].Type)
+		}
+	}
+}
+
+// isAPIPlatformServer reports whether the integration server is Centreon 26.10
+// or later.
+func isAPIPlatformServer(t *testing.T, client *Client) bool {
+	t.Helper()
+	v, err := client.Platform.Versions(t.Context())
+	if err != nil {
+		t.Fatalf("Platform.Versions: %v", err)
+	}
+	return v.AtLeast(apiPlatformMajor, apiPlatformMinor)
 }
 
 func TestIntegration_ListMonitoringServers(t *testing.T) {
@@ -468,7 +558,7 @@ func serviceCreatePrereq(t *testing.T, client *Client) (checkCommandID, serviceT
 		t.Skipf("Commands.List: %v", err)
 	}
 	for i := range cmds.Result {
-		if cmds.Result[i].Type == 2 && cmds.Result[i].IsActivated { // type 2 = check command
+		if cmds.Result[i].Type == CommandTypeCheck && cmds.Result[i].IsActivated {
 			return cmds.Result[i].ID, 0
 		}
 	}
@@ -1066,41 +1156,74 @@ func TestIntegration_ServiceGroupLifecycle(t *testing.T) {
 	}
 }
 
+const (
+	itCommandName = "go-it-check-command"
+	itCommandType = CommandTypeCheck
+	itCommandLine = "/usr/lib/nagios/plugins/check_ping -H $HOSTADDRESS$ -w 100,20% -c 500,60% -p 5"
+)
+
 func TestIntegration_CommandCreate(t *testing.T) {
 	client := newIntegrationClient(t)
 
-	// Commands have no delete route on 25.10, so this test reuses a stable name
-	// rather than creating a fresh object every run.
-	const (
-		name        = "go-it-check-command"
-		commandType = 2 // check command
-		commandLine = "/usr/lib/nagios/plugins/check_ping -H $HOSTADDRESS$ -w 100,20% -c 500,60% -p 5"
-	)
+	// The client has no command Delete (25.10 has no delete route), so this test
+	// reuses a stable name rather than creating a fresh object every run.
+	id := existingITCommandID(t, client)
+	if id == 0 {
+		id = createITCommand(t, client)
+	}
 
-	existing, err := client.Commands.List(t.Context(), WithSearch(Eq("name", name)))
+	// Both the reuse path and the create path end with Get, so Get is exercised
+	// on every version.
+	got, err := client.Commands.Get(t.Context(), id)
+	if err != nil {
+		t.Fatalf("Commands.Get(%d): %v", id, err)
+	}
+	if got.Name != itCommandName {
+		t.Errorf("Get Name = %q, want %q", got.Name, itCommandName)
+	}
+	if got.Type != itCommandType {
+		t.Errorf("Get Type = %v, want %v", got.Type, itCommandType)
+	}
+	if got.CommandLine != itCommandLine {
+		t.Errorf("Get CommandLine = %q, want %q", got.CommandLine, itCommandLine)
+	}
+}
+
+// existingITCommandID returns the ID of the reserved test command, or 0 when a
+// prior run has not created it yet.
+func existingITCommandID(t *testing.T, client *Client) int {
+	t.Helper()
+	existing, err := client.Commands.List(t.Context(), WithSearch(Eq("name", itCommandName)))
 	if err != nil {
 		t.Fatalf("Commands.List: %v", err)
 	}
 	for i := range existing.Result {
-		if existing.Result[i].Name != name {
+		c := &existing.Result[i]
+		if c.Name != itCommandName {
 			continue
 		}
 		// The reserved test name is already taken (a prior run created it).
 		// Reuse it only when it matches the fixture; otherwise a wrong command
 		// would let this test pass without ever exercising Create, and it can
-		// neither be recreated (duplicate name) nor deleted (no delete route).
-		if existing.Result[i].Type != commandType || existing.Result[i].CommandLine != commandLine {
-			t.Fatalf("command %q exists but does not match the fixture (type=%d, command_line=%q); cannot reuse, recreate, or delete it",
-				name, existing.Result[i].Type, existing.Result[i].CommandLine)
+		// neither be recreated (duplicate name) nor deleted by this client.
+		if c.Type != itCommandType || c.CommandLine != itCommandLine {
+			t.Fatalf("command %q exists but does not match the fixture (type=%v, command_line=%q); cannot reuse, recreate, or delete it",
+				itCommandName, c.Type, c.CommandLine)
 		}
-		t.Logf("command %q already exists (id %d, type %d); reusing", name, existing.Result[i].ID, existing.Result[i].Type)
-		return
+		t.Logf("command %q already exists (id %d, type %v); reusing", itCommandName, c.ID, c.Type)
+		return c.ID
 	}
+	return 0
+}
 
+// createITCommand creates the reserved test command, checks the Create result
+// and a List readback, and returns the new ID.
+func createITCommand(t *testing.T, client *Client) int {
+	t.Helper()
 	cmd, err := client.Commands.Create(t.Context(), CreateCommandRequest{
-		Name:        name,
-		Type:        commandType,
-		CommandLine: commandLine,
+		Name:        itCommandName,
+		Type:        itCommandType,
+		CommandLine: itCommandLine,
 	})
 	if err != nil {
 		t.Fatalf("Commands.Create: %v", err)
@@ -1108,30 +1231,19 @@ func TestIntegration_CommandCreate(t *testing.T) {
 	if cmd.ID == 0 {
 		t.Fatal("Create returned a command with zero ID")
 	}
-	if cmd.Name != name {
-		t.Errorf("Name = %q, want %q", cmd.Name, name)
-	}
-	if cmd.Type != commandType {
-		t.Errorf("Type = %d, want %d", cmd.Type, commandType)
-	}
-	if cmd.CommandLine != commandLine {
-		t.Errorf("CommandLine = %q, want %q", cmd.CommandLine, commandLine)
+	if cmd.Name != itCommandName || cmd.Type != itCommandType || cmd.CommandLine != itCommandLine {
+		t.Errorf("Create returned %q type %v line %q, want %q type %v line %q",
+			cmd.Name, cmd.Type, cmd.CommandLine, itCommandName, itCommandType, itCommandLine)
 	}
 
-	back, err := client.Commands.List(t.Context(), WithSearch(Eq("name", name)))
+	back, err := client.Commands.List(t.Context(), WithSearch(Eq("name", itCommandName)))
 	if err != nil {
 		t.Fatalf("Commands.List (readback): %v", err)
 	}
-	found := false
-	for i := range back.Result {
-		if back.Result[i].Name == name && back.Result[i].Type == commandType {
-			found = true
-			break
-		}
+	if !slices.ContainsFunc(back.Result, func(c Command) bool { return c.Name == itCommandName && c.Type == itCommandType }) {
+		t.Errorf("created command %q (type %v) not found on readback", itCommandName, itCommandType)
 	}
-	if !found {
-		t.Errorf("created command %q (type %d) not found on readback", name, commandType)
-	}
+	return cmd.ID
 }
 
 // TestIntegration_UserFilterLifecycle exercises the events-view user filter CRUD
@@ -1515,7 +1627,30 @@ func TestIntegration_ListConnectors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Connectors.List: %v", err)
 	}
+	if len(resp.Result) == 0 {
+		t.Fatal("Connectors.List returned no connectors, want at least one")
+	}
 	t.Logf("Found %d connectors (total: %d)", len(resp.Result), resp.Meta.Total)
+}
+
+func TestIntegration_ConnectorGet(t *testing.T) {
+	client := newIntegrationClient(t)
+
+	resp, err := client.Connectors.List(t.Context(), WithLimit(1))
+	if err != nil {
+		t.Fatalf("Connectors.List: %v", err)
+	}
+	if len(resp.Result) == 0 {
+		t.Skip("no connectors to fetch")
+	}
+	want := resp.Result[0]
+	got, err := client.Connectors.Get(t.Context(), want.ID)
+	if err != nil {
+		t.Fatalf("Connectors.Get(%d): %v", want.ID, err)
+	}
+	if got.Name != want.Name {
+		t.Errorf("Get Name = %q, want %q", got.Name, want.Name)
+	}
 }
 
 func TestIntegration_ListAccessGroups(t *testing.T) {

@@ -1,15 +1,54 @@
 package centreon
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"reflect"
+	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
+
+// ldCommand is a 26.10 command list member, copied from the live shape.
+func ldCommand(id int, name string) map[string]any {
+	return map[string]any{
+		"@id":                          "/centreon/api/list_command_resources/" + name,
+		"@type":                        "ListCommandResource",
+		"used_hosts_count":             1,
+		"used_host_templates_count":    0,
+		"used_services_count":          2,
+		"used_service_templates_count": 3,
+		"id":                           id,
+		"name":                         name,
+		"type":                         "Check",
+		"command_line":                 "$USER1$/check_ping -H $HOSTADDRESS$",
+		"is_activated":                 true,
+		"is_from_monitoring_connector": false,
+	}
+}
+
+// ldCollection wraps members in the 26.10 JSON-LD collection body.
+func ldCollection(total int, members ...map[string]any) map[string]any {
+	return map[string]any{
+		"@type":      "Collection",
+		"totalItems": total,
+		"member":     members,
+	}
+}
 
 func TestCommandService_List(t *testing.T) {
 	mux, c := newTestMux(t)
+	serveVersion(t, mux, "25", "10")
 
+	var query map[string][]string
+	var accept string
 	mux.HandleFunc("GET /centreon/api/latest/configuration/commands", func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.Query()
+		accept = r.Header.Get("Accept")
 		writeJSON(w, http.StatusOK, map[string]any{
 			"result": []map[string]any{
 				{"id": 1, "name": "check_ping", "type": 2, "command_line": "/usr/lib/nagios/plugins/check_ping -H $HOSTADDRESS$", "is_shell": true, "is_locked": false, "is_activated": true},
@@ -18,77 +57,574 @@ func TestCommandService_List(t *testing.T) {
 		})
 	})
 
-	resp, err := c.Commands.List(t.Context())
+	resp, err := c.Commands.List(t.Context(), WithLimit(5), WithSearch(Eq("name", "check_ping")))
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
+
+	// 25.10 gets the legacy query (limit, search) and the plain JSON Accept.
+	wantStr(t, "Accept", accept, "application/json")
+	wantStrSlice(t, "limit", query["limit"], []string{"5"})
+	wantStrSlice(t, "search", query["search"], []string{`{"name":{"$eq":"check_ping"}}`})
+	if _, ok := query["itemsPerPage"]; ok {
+		t.Errorf("itemsPerPage was sent on 25.10: %v", query["itemsPerPage"])
+	}
+
 	if len(resp.Result) != 1 {
 		t.Fatalf("len(Result) = %d, want 1", len(resp.Result))
 	}
 	cmd := resp.Result[0]
-	if cmd.Name != "check_ping" {
-		t.Errorf("Name = %q, want %q", cmd.Name, "check_ping")
+	wantStr(t, "Name", cmd.Name, "check_ping")
+	if cmd.Type != CommandTypeCheck {
+		t.Errorf("Type = %v, want %v", cmd.Type, CommandTypeCheck)
 	}
-	if cmd.Type != 2 {
-		t.Errorf("Type = %d, want 2", cmd.Type)
+	wantStr(t, "CommandLine", cmd.CommandLine, "/usr/lib/nagios/plugins/check_ping -H $HOSTADDRESS$")
+	wantBoolPtr(t, "IsShell", cmd.IsShell, true)
+	wantBoolPtr(t, "IsLocked", cmd.IsLocked, false)
+	wantBool(t, "IsActivated", cmd.IsActivated, true)
+}
+
+func TestCommandService_List_APIPlatform(t *testing.T) {
+	mux, c := newTestMux(t)
+	serveVersion(t, mux, "26", "10")
+
+	var hits atomic.Int32
+	mux.HandleFunc("GET /centreon/api/latest/configuration/commands", func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		wantStr(t, "Accept", r.Header.Get("Accept"), "application/ld+json")
+		q := r.URL.Query()
+		wantStrSlice(t, "itemsPerPage", q["itemsPerPage"], []string{"2"})
+		wantStrSlice(t, "page", q["page"], []string{"1"})
+		wantStrSlice(t, "name[lk]", q["name[lk]"], []string{"%ping%"})
+		if _, ok := q["limit"]; ok {
+			t.Errorf("legacy limit was sent on 26.10: %v", q["limit"])
+		}
+		writeJSON(w, http.StatusOK, ldCollection(9, ldCommand(1, "check_ping"), ldCommand(2, "check_ping6")))
+	})
+
+	t.Run("translated", func(t *testing.T) {
+		resp, err := c.Commands.List(t.Context(), WithPage(1), WithLimit(2), WithSearch(Lk("name", "%ping%")))
+		if err != nil {
+			t.Fatalf("List: %v", err)
+		}
+		if len(resp.Result) != 2 {
+			t.Fatalf("len(Result) = %d, want 2", len(resp.Result))
+		}
+		if resp.Meta != (Meta{Page: 1, Limit: 2, Total: 9}) {
+			t.Errorf("Meta = %+v, want page 1, limit 2, total 9", resp.Meta)
+		}
+		cmd := resp.Result[0]
+		wantStr(t, "Name", cmd.Name, "check_ping")
+		if cmd.Type != CommandTypeCheck {
+			t.Errorf("Type = %v, want %v", cmd.Type, CommandTypeCheck)
+		}
+		if cmd.IsShell != nil {
+			t.Errorf("IsShell = %v, want nil on a 26.10 list", *cmd.IsShell)
+		}
+		if cmd.IsLocked != nil {
+			t.Errorf("IsLocked = %v, want nil on 26.10", *cmd.IsLocked)
+		}
+		wantIntPtr(t, "UsedHostsCount", cmd.UsedHostsCount, 1)
+		wantIntPtr(t, "UsedServiceTemplatesCount", cmd.UsedServiceTemplatesCount, 3)
+		wantBoolPtr(t, "IsFromMonitoringConnector", cmd.IsFromMonitoringConnector, false)
+	})
+
+	t.Run("unsupported option sends nothing", func(t *testing.T) {
+		before := hits.Load()
+		_, err := c.Commands.List(t.Context(), WithSearch(Neq("name", "x")))
+		if !errors.Is(err, ErrUnsupportedListOption) {
+			t.Fatalf("List error = %v, want ErrUnsupportedListOption", err)
+		}
+		if got := hits.Load(); got != before {
+			t.Errorf("data requests after a translation error = %d, want %d", got, before)
+		}
+	})
+}
+
+func TestCommandService_All_APIPlatform(t *testing.T) {
+	mux, c := newTestMux(t)
+	serveVersion(t, mux, "26", "10")
+
+	var hits atomic.Int32
+	mux.HandleFunc("GET /centreon/api/latest/configuration/commands", func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		switch r.URL.Query().Get("page") {
+		case "1":
+			writeJSON(w, http.StatusOK, ldCollection(4, ldCommand(1, "a"), ldCommand(2, "b")))
+		case "2":
+			writeJSON(w, http.StatusOK, ldCollection(4, ldCommand(3, "c"), ldCommand(4, "d")))
+		default:
+			writeJSON(w, http.StatusOK, ldCollection(4))
+		}
+	})
+
+	var ids []int
+	for cmd, err := range c.Commands.All(t.Context(), WithLimit(2)) {
+		if err != nil {
+			t.Fatalf("All: %v", err)
+		}
+		ids = append(ids, cmd.ID)
 	}
-	if cmd.CommandLine != "/usr/lib/nagios/plugins/check_ping -H $HOSTADDRESS$" {
-		t.Errorf("CommandLine = %q, unexpected value", cmd.CommandLine)
+	if !slices.Equal(ids, []int{1, 2, 3, 4}) {
+		t.Errorf("ids = %v, want [1 2 3 4]", ids)
 	}
-	if !cmd.IsShell {
-		t.Error("IsShell = false, want true")
-	}
-	if cmd.IsLocked {
-		t.Error("IsLocked = true, want false")
-	}
-	if !cmd.IsActivated {
-		t.Error("IsActivated = false, want true")
+	if got := hits.Load(); got != 2 {
+		t.Errorf("data requests = %d, want 2", got)
 	}
 }
 
-func TestCommandService_Create(t *testing.T) {
-	mux, c := newTestMux(t)
+type createCommandCase struct {
+	name         string
+	major, minor string
+	req          CreateCommandRequest
+	wantBody     map[string]any
+	response     map[string]any
+	check        func(t *testing.T, cmd *Command)
+	wantErr      bool
+}
 
+func TestCommandService_Create(t *testing.T) {
+	tests := []createCommandCase{
+		{
+			name:  "25.10 sends the integer type and is_shell",
+			major: "25", minor: "10",
+			req:      CreateCommandRequest{Name: "go-check", Type: CommandTypeCheck, CommandLine: "/check -H $HOSTADDRESS$"},
+			wantBody: map[string]any{"name": "go-check", "type": float64(2), "command_line": "/check -H $HOSTADDRESS$", "is_shell": false},
+			// Mirror the live 25.10 response: HTTP 201 with the full object.
+			response: map[string]any{"id": 42, "name": "go-check", "type": 2, "command_line": "/check -H $HOSTADDRESS$", "is_shell": false, "is_locked": false, "is_activated": true},
+			check:    checkLegacyCreated,
+		},
+		{
+			name:  "26.10 sends the type name and is_shell_enabled",
+			major: "26", minor: "10",
+			req:      CreateCommandRequest{Name: "go-check", Type: CommandTypeMiscellaneous, CommandLine: "/check", IsShell: true},
+			wantBody: map[string]any{"name": "go-check", "type": "Miscellaneous", "command_line": "/check", "is_shell_enabled": true},
+			response: map[string]any{
+				"id": 43, "name": "go-check", "type": "Miscellaneous", "command_line": "/check",
+				"is_shell_enabled": true, "is_activated": true, "is_from_monitoring_connector": false,
+				"macros":    []map[string]any{{"id": 1, "name": "FOO", "type": "host"}},
+				"connector": map[string]any{"id": 5, "name": "Perl Connector", "command_line": "perl", "description": "", "is_activated": true},
+				"comment":   "made by a test",
+			},
+			check: checkAPIPlatformCreated,
+		},
+		{
+			name:  "26.10 rejects an unknown type before sending",
+			major: "26", minor: "10",
+			req:     CreateCommandRequest{Name: "x", Type: CommandType(9), CommandLine: "/x"},
+			wantErr: true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) { runCreateCommandCase(t, &tc) })
+	}
+}
+
+func runCreateCommandCase(t *testing.T, tc *createCommandCase) {
+	t.Helper()
+	mux, c := newTestMux(t)
+	serveVersion(t, mux, tc.major, tc.minor)
+	var posts atomic.Int32
 	mux.HandleFunc("POST /centreon/api/latest/configuration/commands", func(w http.ResponseWriter, r *http.Request) {
-		var req CreateCommandRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		posts.Add(1)
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Errorf("decode body: %v", err)
 		}
-		if req.Name != "go-check" {
-			t.Errorf("Name = %q, want %q", req.Name, "go-check")
+		if !reflect.DeepEqual(body, tc.wantBody) {
+			t.Errorf("body = %v, want %v", body, tc.wantBody)
 		}
-		if req.Type != 2 {
-			t.Errorf("Type = %d, want 2", req.Type)
-		}
-		if req.CommandLine != "/check -H $HOSTADDRESS$" {
-			t.Errorf("CommandLine = %q, unexpected value", req.CommandLine)
-		}
-		if req.IsShell {
-			t.Error("IsShell = true, want false")
-		}
-		// Mirror the live 25.10 response: HTTP 201 with the full object.
-		writeJSON(w, http.StatusCreated, map[string]any{
-			"id":           42,
-			"name":         "go-check",
-			"type":         2,
-			"command_line": "/check -H $HOSTADDRESS$",
-			"is_shell":     false,
-			"is_locked":    false,
-			"is_activated": true,
-		})
+		writeJSON(w, http.StatusCreated, tc.response)
 	})
 
-	cmd, err := c.Commands.Create(t.Context(), CreateCommandRequest{
-		Name:        "go-check",
-		Type:        2,
-		CommandLine: "/check -H $HOSTADDRESS$",
-	})
+	cmd, err := c.Commands.Create(t.Context(), tc.req)
+	if tc.wantErr {
+		if err == nil {
+			t.Fatal("Create error = nil, want an error")
+		}
+		if got := posts.Load(); got != 0 {
+			t.Errorf("POST requests = %d, want 0", got)
+		}
+		return
+	}
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
+	tc.check(t, cmd)
+}
+
+func checkLegacyCreated(t *testing.T, cmd *Command) {
+	t.Helper()
 	wantInt(t, "ID", cmd.ID, 42)
 	wantStr(t, "Name", cmd.Name, "go-check")
-	wantInt(t, "Type", cmd.Type, 2)
+	if cmd.Type != CommandTypeCheck {
+		t.Errorf("Type = %v, want %v", cmd.Type, CommandTypeCheck)
+	}
 	wantStr(t, "CommandLine", cmd.CommandLine, "/check -H $HOSTADDRESS$")
+	wantBoolPtr(t, "IsShell", cmd.IsShell, false)
 	wantBool(t, "IsActivated", cmd.IsActivated, true)
+}
+
+func checkAPIPlatformCreated(t *testing.T, cmd *Command) {
+	t.Helper()
+	wantInt(t, "ID", cmd.ID, 43)
+	if cmd.Type != CommandTypeMiscellaneous {
+		t.Errorf("Type = %v, want %v", cmd.Type, CommandTypeMiscellaneous)
+	}
+	wantBoolPtr(t, "IsShell", cmd.IsShell, true)
+	if len(cmd.Macros) != 1 {
+		t.Fatalf("len(Macros) = %d, want 1", len(cmd.Macros))
+	}
+	wantIntPtr(t, "Macros[0].ID", cmd.Macros[0].ID, 1)
+	wantStr(t, "Macros[0].Name", cmd.Macros[0].Name, "FOO")
+	wantStr(t, "Macros[0].Type", cmd.Macros[0].Type, "host")
+	if cmd.Connector == nil {
+		t.Fatal("Connector = nil, want the connector")
+	}
+	wantInt(t, "Connector.ID", cmd.Connector.ID, 5)
+	wantStrPtr(t, "Comment", cmd.Comment, "made by a test")
+}
+
+func TestCommandService_Get(t *testing.T) {
+	tests := []struct {
+		name         string
+		minor        string
+		major        string
+		serve        func(t *testing.T, w http.ResponseWriter, r *http.Request)
+		wantNotFound bool
+	}{
+		{
+			name: "26.10 per-id route", major: "26", minor: "10",
+			serve: func(t *testing.T, w http.ResponseWriter, r *http.Request) {
+				t.Helper()
+				wantStr(t, "path", r.URL.Path, "/centreon/api/latest/configuration/commands/7")
+				writeJSON(w, http.StatusOK, map[string]any{
+					"id": 7, "name": "check_x", "type": "Discovery", "command_line": "/x", "is_shell_enabled": true,
+					"is_activated": true, "macros": []map[string]any{{"id": 2, "name": "BAR", "type": "service"}},
+				})
+			},
+		},
+		{
+			name: "26.10 missing command", major: "26", minor: "10", wantNotFound: true,
+			serve: func(_ *testing.T, w http.ResponseWriter, _ *http.Request) {
+				writeJSON(w, http.StatusNotFound, map[string]any{"code": 0, "message": "Command resource not found"})
+			},
+		},
+		{
+			name: "25.10 filtered list", major: "25", minor: "10",
+			serve: func(t *testing.T, w http.ResponseWriter, r *http.Request) {
+				t.Helper()
+				wantStr(t, "path", r.URL.Path, "/centreon/api/latest/configuration/commands")
+				wantStr(t, "search", r.URL.Query().Get("search"), `{"id":{"$eq":7}}`)
+				writeJSON(w, http.StatusOK, map[string]any{
+					"result": []map[string]any{{"id": 7, "name": "check_x", "type": 4, "command_line": "/x", "is_shell": true, "is_locked": false, "is_activated": true}},
+					"meta":   map[string]any{"page": 1, "limit": 10, "total": 1},
+				})
+			},
+		},
+		{
+			name: "25.10 empty list", major: "25", minor: "10", wantNotFound: true,
+			serve: func(_ *testing.T, w http.ResponseWriter, _ *http.Request) {
+				writeJSON(w, http.StatusOK, map[string]any{"result": []any{}, "meta": map[string]any{"page": 1, "limit": 10, "total": 0}})
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			mux, c := newTestMux(t)
+			serveVersion(t, mux, tc.major, tc.minor)
+			handler := func(w http.ResponseWriter, r *http.Request) { tc.serve(t, w, r) }
+			mux.HandleFunc("GET /centreon/api/latest/configuration/commands", handler)
+			mux.HandleFunc("GET /centreon/api/latest/configuration/commands/7", handler)
+
+			cmd, err := c.Commands.Get(t.Context(), 7)
+			if tc.wantNotFound {
+				nf, ok := errors.AsType[*NotFoundError](err)
+				if !ok {
+					t.Fatalf("Get error = %v, want *NotFoundError", err)
+				}
+				wantStr(t, "Resource", nf.Resource, "command")
+				wantInt(t, "ID", nf.ID, 7)
+				return
+			}
+			if err != nil {
+				t.Fatalf("Get: %v", err)
+			}
+			wantInt(t, "ID", cmd.ID, 7)
+			wantStr(t, "Name", cmd.Name, "check_x")
+			if cmd.Type != CommandTypeDiscovery {
+				t.Errorf("Type = %v, want %v", cmd.Type, CommandTypeDiscovery)
+			}
+			wantBoolPtr(t, "IsShell", cmd.IsShell, true)
+		})
+	}
+}
+
+func TestCommandService_StaleVersionRecovers(t *testing.T) {
+	// A routing 404 on the per-id route, or a 400 on Create, means the cached
+	// version no longer matches the server, so the next call must probe again.
+	tests := []struct {
+		name string
+		call func(t *testing.T, c *Client) error
+	}{
+		{"get routing 404", func(t *testing.T, c *Client) error {
+			t.Helper()
+			_, err := c.Commands.Get(t.Context(), 7)
+			return err
+		}},
+		{"create 400", func(t *testing.T, c *Client) error {
+			t.Helper()
+			_, err := c.Commands.Create(t.Context(), CreateCommandRequest{Name: "x", Type: CommandTypeCheck, CommandLine: "/x"})
+			return err
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			mux, c := newTestMux(t)
+			hits := serveVersion(t, mux, "26", "10")
+			mux.HandleFunc("GET /centreon/api/latest/configuration/commands/7", func(w http.ResponseWriter, _ *http.Request) {
+				writeJSON(w, http.StatusNotFound, map[string]any{"code": 0, "message": "No route found for \"GET /centreon/api/latest/configuration/commands/7\""})
+			})
+			mux.HandleFunc("POST /centreon/api/latest/configuration/commands", func(w http.ResponseWriter, _ *http.Request) {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"code": 0, "message": "Invalid body"})
+			})
+
+			if err := tc.call(t, c); err == nil {
+				t.Fatal("first call error = nil, want an error")
+			}
+			if err := tc.call(t, c); err == nil {
+				t.Fatal("second call error = nil, want an error")
+			}
+			if got := hits.Load(); got != 2 {
+				t.Errorf("version probes = %d, want 2 (the failed call drops the cached version)", got)
+			}
+		})
+	}
+}
+
+func TestCommandType_DecodeAndString(t *testing.T) {
+	tests := []struct {
+		in      string
+		want    CommandType
+		wantErr bool
+	}{
+		{in: `2`, want: CommandTypeCheck},
+		{in: `"Notification"`, want: CommandTypeNotification},
+		{in: `"Check"`, want: CommandTypeCheck},
+		{in: `"Miscellaneous"`, want: CommandTypeMiscellaneous},
+		{in: `"Discovery"`, want: CommandTypeDiscovery},
+		{in: `"Bogus"`, want: CommandTypeUnknown},
+		{in: `7`, want: CommandType(7)},
+		{in: `true`, wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.in, func(t *testing.T) {
+			var got CommandType
+			err := json.Unmarshal([]byte(tc.in), &got)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("Unmarshal(%s) error = nil, want an error", tc.in)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Unmarshal(%s): %v", tc.in, err)
+			}
+			if got != tc.want {
+				t.Errorf("Unmarshal(%s) = %d, want %d", tc.in, int(got), int(tc.want))
+			}
+		})
+	}
+
+	// null leaves the value alone, as encoding/json does for a plain field.
+	kept := CommandTypeCheck
+	if err := json.Unmarshal([]byte(`null`), &kept); err != nil || kept != CommandTypeCheck {
+		t.Errorf("Unmarshal(null) = %v, %v, want Check kept", kept, err)
+	}
+	// A truncated string is an error, not CommandTypeUnknown.
+	if err := kept.UnmarshalJSON([]byte(`"Chec`)); err == nil {
+		t.Error("UnmarshalJSON of a truncated string: error = nil, want an error")
+	}
+	// An item-level decode error surfaces from the Command decoder.
+	var cmd Command
+	if err := json.Unmarshal([]byte(`{"id":"x"}`), &cmd); err == nil {
+		t.Error("Unmarshal of a Command with a string id: error = nil, want an error")
+	}
+
+	wantStr(t, "String(Miscellaneous)", CommandTypeMiscellaneous.String(), "Miscellaneous")
+	wantStr(t, "String(Discovery)", CommandTypeDiscovery.String(), "Discovery")
+	wantStr(t, "String(7)", CommandType(7).String(), "CommandType(7)")
+}
+
+func TestCommandService_VersionProbe(t *testing.T) {
+	mux, c := newTestMux(t)
+	var probes, data atomic.Int32
+	mux.HandleFunc("GET /centreon/api/latest/platform/versions", func(w http.ResponseWriter, _ *http.Request) {
+		if probes.Add(1) == 1 {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"code": 0, "message": "boom"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"web": map[string]any{"version": "26.10.2", "major": "26", "minor": "10", "fix": "2"}})
+	})
+	mux.HandleFunc("GET /centreon/api/latest/configuration/commands", func(w http.ResponseWriter, _ *http.Request) {
+		data.Add(1)
+		writeJSON(w, http.StatusOK, ldCollection(1, ldCommand(1, "a")))
+	})
+
+	_, err := c.Commands.List(t.Context())
+	if _, ok := errors.AsType[*APIError](err); !ok {
+		t.Fatalf("first List error = %v, want *APIError from the probe", err)
+	}
+	if got := data.Load(); got != 0 {
+		t.Errorf("data requests after a failed probe = %d, want 0", got)
+	}
+
+	if _, err := c.Commands.List(t.Context()); err != nil {
+		t.Fatalf("second List: %v", err)
+	}
+	if got := probes.Load(); got != 2 {
+		t.Errorf("probes after the retry = %d, want 2 (a failure is not cached)", got)
+	}
+
+	if _, err := c.Commands.List(t.Context()); err != nil {
+		t.Fatalf("third List: %v", err)
+	}
+	if got := probes.Load(); got != 2 {
+		t.Errorf("probes after the third List = %d, want 2 (a success is cached)", got)
+	}
+}
+
+func TestCommandService_VersionProbe_PrimedByPlatformVersions(t *testing.T) {
+	mux, c := newTestMux(t)
+	hits := serveVersion(t, mux, "26", "10")
+	mux.HandleFunc("GET /centreon/api/latest/configuration/commands", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, ldCollection(1, ldCommand(1, "a")))
+	})
+
+	if _, err := c.Platform.Versions(t.Context()); err != nil {
+		t.Fatalf("Versions: %v", err)
+	}
+	if _, err := c.Commands.List(t.Context()); err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if got := hits.Load(); got != 1 {
+		t.Errorf("probes = %d, want 1 (Platform.Versions primes the cache)", got)
+	}
+}
+
+func TestCommandService_List_ShapeMismatch(t *testing.T) {
+	tests := []struct {
+		name         string
+		major, minor string
+		body         any
+	}{
+		{"26.10 server sends the legacy body", "26", "10", map[string]any{"result": []any{}, "meta": map[string]any{"total": 0}}},
+		{"25.10 server sends a bare array", "25", "10", []any{}},
+		{"26.10 server ignores the JSON-LD Accept and sends a bare array", "26", "10", []any{}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			mux, c := newTestMux(t)
+			hits := serveVersion(t, mux, tc.major, tc.minor)
+			mux.HandleFunc("GET /centreon/api/latest/configuration/commands", func(w http.ResponseWriter, _ *http.Request) {
+				writeJSON(w, http.StatusOK, tc.body)
+			})
+
+			if _, err := c.Commands.List(t.Context()); err == nil {
+				t.Fatal("first List error = nil, want a decode error")
+			}
+			if _, err := c.Commands.List(t.Context()); err == nil {
+				t.Fatal("second List error = nil, want a decode error")
+			}
+			if got := hits.Load(); got != 2 {
+				t.Errorf("probes = %d, want 2 (a shape mismatch drops the cached version)", got)
+			}
+		})
+	}
+}
+
+func TestCommandService_List_ConcurrentFirstUse(t *testing.T) {
+	mux, c := newTestMux(t)
+	var probes atomic.Int32
+	mux.HandleFunc("GET /centreon/api/latest/platform/versions", func(w http.ResponseWriter, _ *http.Request) {
+		probes.Add(1)
+		// Hold the probe open so the other callers reach the semaphore.
+		time.Sleep(50 * time.Millisecond)
+		writeJSON(w, http.StatusOK, map[string]any{"web": map[string]any{"version": "26.10.2", "major": "26", "minor": "10", "fix": "2"}})
+	})
+	mux.HandleFunc("GET /centreon/api/latest/configuration/commands", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, ldCollection(1, ldCommand(1, "a")))
+	})
+
+	const callers = 4
+	var wg sync.WaitGroup
+	errs := make(chan error, callers)
+	for range callers {
+		wg.Go(func() {
+			_, err := c.Commands.List(t.Context())
+			errs <- err
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Errorf("List: %v", err)
+		}
+	}
+	if got := probes.Load(); got != 1 {
+		t.Errorf("probes = %d, want 1 (concurrent first calls share one probe)", got)
+	}
+}
+
+func TestCommandService_ServerErrorsKeepTheVersion(t *testing.T) {
+	// An API error from a data request says nothing about the version, so it is
+	// returned as is and the cached version stays.
+	mux, c := newTestMux(t)
+	hits := serveVersion(t, mux, "26", "10")
+	mux.HandleFunc("GET /centreon/api/latest/configuration/commands", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"code": 0, "message": "boom"})
+	})
+	mux.HandleFunc("GET /centreon/api/latest/configuration/commands/7", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"code": 0, "message": "boom"})
+	})
+
+	_, listErr := c.Commands.List(t.Context())
+	if apiErr, ok := errors.AsType[*APIError](listErr); !ok || apiErr.HTTPStatus != http.StatusInternalServerError {
+		t.Errorf("List error = %v, want a 500 *APIError", listErr)
+	}
+	_, getErr := c.Commands.Get(t.Context(), 7)
+	if apiErr, ok := errors.AsType[*APIError](getErr); !ok || apiErr.HTTPStatus != http.StatusInternalServerError {
+		t.Errorf("Get error = %v, want a 500 *APIError, not *NotFoundError", getErr)
+	}
+	if got := hits.Load(); got != 1 {
+		t.Errorf("version probes = %d, want 1", got)
+	}
+}
+
+func TestCommandService_VersionProbeFailureStopsEveryCall(t *testing.T) {
+	mux, c := newTestMux(t)
+	mux.HandleFunc("GET /centreon/api/latest/platform/versions", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"code": 0, "message": "boom"})
+	})
+
+	_, getErr := c.Commands.Get(t.Context(), 7)
+	_, createErr := c.Commands.Create(t.Context(), CreateCommandRequest{Name: "x", Type: CommandTypeCheck, CommandLine: "/x"})
+	for name, err := range map[string]error{"Get": getErr, "Create": createErr} {
+		if _, ok := errors.AsType[*APIError](err); !ok {
+			t.Errorf("%s error = %v, want the probe's *APIError", name, err)
+		}
+	}
+}
+
+func TestCommandService_VersionProbeHonorsContext(t *testing.T) {
+	_, c := newTestMux(t)
+	c.versionSem <- struct{}{} // another caller holds the probe
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := c.Commands.List(ctx)
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("List error = %v, want context.Canceled", err)
+	}
 }

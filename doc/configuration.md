@@ -17,14 +17,15 @@ Every resource below also has `List` and `All`.
 | `ServiceCategories` | `Get` | yes | PUT | yes |
 | `ServiceSeverities` | - | yes | PUT | yes |
 | `TimePeriods` | `Get` | yes | PUT | yes |
-| `Commands` | - | yes | - | - |
+| `Commands` | `Get` (all versions; more fields on 26.10+) | yes | - | - |
 | `AgentConfigurations` (25.10+) | `Get` | yes | PUT | yes |
 | `AdditionalConnectorConfigurations` (25.10+) | `Get` | yes | PUT | yes |
 | `Dashboards` (25.10+) | `Get` | yes | full replace | yes |
 | `Medias` | `Get` | yes | - | yes |
 | `UserFilters` | `Get` | yes | PUT, and `Patch` to reorder | yes |
 | `Users` | - | - | PATCH, see [Users](#users) | - |
-| `MonitoringServers`, `Connectors`, `Icons`, `GraphTemplates`, `AccessGroups`, `ContactGroups`, `ContactTemplates` | - | - | - | - |
+| `Connectors` | `Get` (all versions) | - | - | - |
+| `MonitoringServers`, `Icons`, `GraphTemplates`, `AccessGroups`, `ContactGroups`, `ContactTemplates` | - | - | - | - |
 
 `Get` on hosts, services and their templates returns the full configuration, including custom macros. On versions before 25.10 it fails with a 404; use `GetByID` for the shorter list form, or `Services.ListByHost` for services.
 
@@ -99,7 +100,18 @@ macros, err := client.Hosts.ResolveMacros(ctx, hostID)
 
 ### Commands
 
-`Create` returns the whole `*Command` instead of an ID. Centreon has no endpoint for a single command, so a command cannot be read by ID, changed or deleted through the client.
+`Create` returns the whole `*Command` instead of an ID. `Get` returns a missing command as a `*NotFoundError` on every version. On Centreon 26.10 and later it reads the per-id route, which adds `Macros`, `IsShell`, and `Connector` and `Comment` when they are set. Before 26.10 there is no per-id route, so `Get` filters the list and returns the list fields only. Changing and deleting a command is not available through the client.
+
+#### Commands and connectors on 26.10
+
+Centreon 26.10 changed the commands and connectors endpoints, and the client picks the right request format by reading the server version once. One `Command` type covers both:
+
+- `Type` is a `CommandType`. It decodes the integer that 25.10 sends and the name that 26.10 sends (`"Check"`). A name the client does not know decodes to `CommandTypeUnknown`.
+- A field one version does not send is a pointer, and nil means the server did not send it. `IsShell` is nil in a 26.10 list, and `IsLocked` is nil on 26.10. The 26.10 list adds `IsFromMonitoringConnector` and the `Used*Count` fields.
+- A 26.10 connector has no `Commands` list.
+- 26.10 has `PATCH` and `DELETE` routes for commands that the client does not wrap yet.
+
+26.10 accepts fewer list filters than the search syntax offers. See [Commands and connectors on Centreon 26.10](querying.md#commands-and-connectors-on-centreon-2610).
 
 ### Time periods
 

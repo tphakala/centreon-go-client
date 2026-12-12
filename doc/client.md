@@ -33,7 +33,7 @@ client, err := centreon.NewClient("https://centreon.example.com",
 |--------|---------|
 | `WithCredentials(user, password)` | Session login |
 | `WithAPIToken(token)` | Use an existing token |
-| `WithVersion(version)` | API version, for example `"v24.04"`. Defaults to `latest`; pin it to avoid breaking changes. |
+| `WithVersion(version)` | API version, for example `"v24.04"`. Defaults to `latest`; pin it to avoid breaking changes. On Centreon 26.10 the commands and connectors routes exist only under `latest`. |
 | `WithTimeout(duration)` | HTTP timeout, 30 seconds by default |
 | `WithHTTPClient(client)` | Use your own `*http.Client` |
 | `WithInsecureTLS()` | Skip certificate verification, for test servers only |
@@ -66,6 +66,11 @@ if notFound, ok := errors.AsType[*centreon.NotFoundError](err); ok {
 	fmt.Printf("%s %d not found\n", notFound.Resource, notFound.ID)
 }
 
+// A list option the endpoint cannot apply with the meaning you gave it.
+if errors.Is(err, centreon.ErrUnsupportedListOption) {
+	fmt.Println("use a filter this endpoint supports")
+}
+
 // The endpoint does not exist on this Centreon version.
 if centreon.IsRouteNotFound(err) {
 	fmt.Println("not available on this Centreon version")
@@ -84,6 +89,8 @@ if err == nil && versions.AtLeast(25, 10) {
 	// Hosts.Get and other 25.10 endpoints are available.
 }
 ```
+
+The commands and connectors endpoints changed in Centreon 26.10, so the client reads the version itself before using them. It makes one `GET /platform/versions` per client and caches the result, and a successful `Platform.Versions` call fills the cache too.
 
 Use `AtLeast` rather than comparing the version fields yourself. They are strings, and `"9"` sorts after `"10"`. An unknown version counts as too old.
 

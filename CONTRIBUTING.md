@@ -35,7 +35,7 @@ Requires Go 1.27+ and [golangci-lint](https://golangci-lint.run/) v2.15+.
 
 ### Patterns
 
-- **List-only resources**: See `commands.go`
+- **List-only resources**: See `icons.go`
 - **Full CRUD (PUT)**: See `host_groups.go`
 - **CRUD with PATCH**: See `hosts.go`
 - **Read-only monitoring**: See `monitoring_hosts.go`
@@ -45,7 +45,7 @@ Requires Go 1.27+ and [golangci-lint](https://golangci-lint.run/) v2.15+.
 - `omitzero` on read-model optional fields
 - `omitempty` on PATCH pointer fields
 - `List()` + `All()` on every service
-- `Get()` for direct GET endpoints, `GetByID()` for filtered list lookups
+- `Get()` for direct GET endpoints, `GetByID()` for filtered list lookups. `Commands.Get` and `Connectors.Get` are version-aware instead: the per-id route on 26.10 and later, a filtered list lookup before that, and a `*NotFoundError` on both.
 - `Create()` returns `(int, error)`
 - `Update()` / `Delete()` return `error`
 - A write method that takes a pointer request returns a `centreon: nil <Type>` error for a nil request, before sending anything; add it to `TestNilRequestGuards`

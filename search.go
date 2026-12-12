@@ -5,6 +5,13 @@ type Filter interface {
 	Build() any
 }
 
+// Operator names as they appear in the search JSON.
+const (
+	opEq = "$eq"
+	opLk = "$lk"
+	opIn = "$in"
+)
+
 // condition represents a single field-operator-value filter.
 type condition struct {
 	field    string
@@ -34,7 +41,7 @@ func (a aggregator) Build() any {
 
 // Eq creates an equality filter: field $eq value.
 func Eq(field string, value any) Filter {
-	return condition{field: field, operator: "$eq", value: value}
+	return condition{field: field, operator: opEq, value: value}
 }
 
 // Neq creates a not-equal filter: field $neq value.
@@ -64,7 +71,7 @@ func Ge(field string, value any) Filter {
 
 // Lk creates a like filter: field $lk value.
 func Lk(field string, value any) Filter {
-	return condition{field: field, operator: "$lk", value: value}
+	return condition{field: field, operator: opLk, value: value}
 }
 
 // Nk creates a not-like filter: field $nk value.
@@ -81,7 +88,7 @@ func Rg(field string, value any) Filter {
 
 // In creates an inclusion filter: field $in [values...].
 func In(field string, values ...any) Filter {
-	return condition{field: field, operator: "$in", value: values}
+	return condition{field: field, operator: opIn, value: values}
 }
 
 // Ni creates an exclusion filter: field $ni [values...].

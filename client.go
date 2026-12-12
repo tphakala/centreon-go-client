@@ -19,6 +19,11 @@ import (
 const (
 	defaultTimeout  = 30 * time.Second
 	httpStatusError = 400
+
+	// Accept header values. acceptJSONLD asks an API Platform collection for
+	// its JSON-LD form, which carries totalItems.
+	acceptJSON   = "application/json"
+	acceptJSONLD = "application/ld+json"
 )
 
 // Client is a Centreon Web REST API client.
@@ -41,6 +46,13 @@ type Client struct {
 	// Initialized in NewClient; a zero-value Client cannot be used directly
 	// because its other unexported fields are set only by NewClient.
 	loginSem chan struct{}
+
+	// serverWeb is the Centreon Web version, guarded by mu. It is nil until
+	// the version is detected; see serverVersion.
+	serverWeb *ComponentVersion
+	// versionSem is a capacity-1 semaphore serializing the version probe,
+	// the same pattern as loginSem. Initialized in NewClient.
+	versionSem chan struct{}
 
 	MonitoringServers  *MonitoringServerService
 	Commands           *CommandService
@@ -74,7 +86,7 @@ type Client struct {
 	AgentConfigurations               *AgentConfigurationService
 	AdditionalConnectorConfigurations *AdditionalConnectorConfigurationService
 
-	// Read-only configuration lookups (list-only; no per-id or write routes).
+	// Read-only configuration lookups (no write routes; Connectors also has Get).
 	Connectors   *ConnectorService
 	Icons        *IconService
 	AccessGroups *AccessGroupService
@@ -126,6 +138,7 @@ func NewClient(baseURL string, opts ...Option) (*Client, error) {
 		apiVersion: "latest",
 		httpClient: &http.Client{Timeout: defaultTimeout},
 		loginSem:   make(chan struct{}, 1),
+		versionSem: make(chan struct{}, 1),
 	}
 	for _, opt := range opts {
 		opt(c)
@@ -265,8 +278,8 @@ type rawBody struct {
 
 // sendRequest builds and executes an HTTP request. A *rawBody body is sent
 // verbatim with its own Content-Type; any other non-nil body is marshaled to
-// JSON. It sets the appropriate headers.
-func (c *Client) sendRequest(ctx context.Context, method, reqURL string, body any) (*http.Response, error) {
+// JSON. It sets the appropriate headers, with accept as the Accept value.
+func (c *Client) sendRequest(ctx context.Context, method, reqURL, accept string, body any) (*http.Response, error) {
 	var bodyReader io.Reader
 	contentType := ""
 	if body != nil {
@@ -292,7 +305,7 @@ func (c *Client) sendRequest(ctx context.Context, method, reqURL string, body an
 		return nil, fmt.Errorf("centreon: create request: %w", redactURLError(err))
 	}
 
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept", accept)
 	req.Header.Set("User-Agent", "centreon-go-client")
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
@@ -370,7 +383,8 @@ func (c *Client) reauthenticate(ctx context.Context, method, fullURL, tokenBefor
 	return nil
 }
 
-// do is the core request method. It sends a request and decodes the response.
+// do is the core request method for JSON endpoints: it is doAccept with the
+// application/json Accept header. It sends a request and decodes the response.
 // On 401, it re-authenticates via reauthenticate() and retries once. Concurrent
 // 401s are serialized through a context-aware semaphore: only one goroutine
 // calls login() while the others wait, honoring their context's cancellation or
@@ -378,6 +392,12 @@ func (c *Client) reauthenticate(ctx context.Context, method, fullURL, tokenBefor
 // reauthenticate compares the token captured before the request to the current
 // token and skips login() if another goroutine already refreshed it.
 func (c *Client) do(ctx context.Context, method, path string, body, result any) error {
+	return c.doAccept(ctx, method, path, acceptJSON, body, result)
+}
+
+// doAccept is do with an explicit Accept header. The 401 retry keeps the same
+// value.
+func (c *Client) doAccept(ctx context.Context, method, path, accept string, body, result any) error {
 	fullURL := c.buildURL(path)
 
 	// Capture token before sending so we can detect concurrent refreshes.
@@ -385,7 +405,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, result any) 
 	tokenBefore := c.token
 	c.mu.Unlock()
 
-	resp, err := c.sendRequest(ctx, method, fullURL, body)
+	resp, err := c.sendRequest(ctx, method, fullURL, accept, body)
 	if err != nil {
 		return err
 	}
@@ -398,7 +418,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, result any) 
 			return err
 		}
 
-		resp, err = c.sendRequest(ctx, method, fullURL, body)
+		resp, err = c.sendRequest(ctx, method, fullURL, accept, body)
 		if err != nil {
 			return err
 		}
