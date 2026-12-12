@@ -43,7 +43,7 @@ Options apply in order, and `WithTimeout` and `WithInsecureTLS` change the HTTP 
 
 ## Logging
 
-With `WithLogger` set, the client logs every request at debug level, session renewal at info, and failures at error. Request bodies and successful response bodies are never logged. A failed request logs its `*APIError`, whose message is the raw error response body when that body does not decode as a Centreon error (for example, an HTML page from a proxy).
+With `WithLogger` set, the client logs every request at debug level, session renewal at info, and failures at error. Request bodies and successful response bodies are never logged. A logged `*APIError` can carry the raw error response body in its message, when that body does not decode as a Centreon error (for example, an HTML page from a proxy).
 
 Use `WithToolName` to tag the requests made with a context, so you can trace them back to the operation that caused them:
 
