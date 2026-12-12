@@ -28,8 +28,8 @@ type Token struct {
 	// store it in cleartext. The client never logs request bodies or success
 	// response bodies (see client.do and logDebug/logError). It does log the
 	// *APIError of a failed request, whose Message is the raw response body when
-	// that body is not JSON (see parseError). The secret is only in the 2xx
-	// Create response, so it cannot leak through client logging.
+	// that body does not decode into an APIError (see parseError). The secret is
+	// only in the 2xx Create response, so it cannot leak through client logging.
 	//
 	// Token redacts Value from its String and slog output (see String and
 	// LogValue), so "%v"/"%s" formatting and structured logging are safe. Note
