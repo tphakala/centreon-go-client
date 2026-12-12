@@ -3,12 +3,16 @@
 
 set -e
 
-# Check gofmt
-UNFORMATTED=$(gofmt -l *.go 2>/dev/null || true)
+# Check gofmt on the staged content of every staged Go file, in any directory.
+# Reading the index, not the working tree, means a file formatted on disk but
+# not staged again is still refused.
+# A file gofmt cannot parse counts as unformatted too.
+UNFORMATTED=$(git diff --cached --name-only --diff-filter=ACMR -z -- '*.go' |
+    xargs -0 -n1 sh -c '[ -z "$(git show ":$1" | gofmt -l 2>&1)" ] || echo "$1"' _)
 if [ -n "$UNFORMATTED" ]; then
-    echo "ERROR: Files not formatted with gofmt:"
+    echo "ERROR: Staged files not formatted with gofmt:"
     echo "$UNFORMATTED"
-    echo "Run: gofmt -w *.go"
+    echo "Run gofmt -w on them and stage the result."
     exit 1
 fi
 

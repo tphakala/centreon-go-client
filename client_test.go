@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -222,57 +223,76 @@ func TestConcurrent401_LoginCalledOnce(t *testing.T) {
 }
 
 // TestReauthCancelled_HonorsContext verifies that a goroutine waiting on the
-// re-auth semaphore returns its context's error promptly instead of blocking
-// until login() finishes. The semaphore is occupied by the test, so acquireLogin
-// can only proceed via the ctx.Done() arm.
+// re-auth semaphore returns its context's error instead of blocking until
+// login() finishes. The semaphore is occupied by the test, so acquireLogin can
+// only proceed via the ctx.Done() arm.
+//
+// The test runs in a synctest bubble with an in-memory transport: the clock is
+// fake and only advances once every goroutine in the bubble is blocked, so the
+// first request always completes before the deadline, however slow the runner.
 func TestReauthCancelled_HonorsContext(t *testing.T) {
-	mux, c := newTestMux(t)
-	c.username = "admin"
-	c.password = "secret"
-	c.token = "expired-token"
+	synctest.Test(t, func(t *testing.T) {
+		var hostHits atomic.Int32
+		rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			if req.Method == http.MethodGet && req.URL.Path == "/centreon/api/latest/hosts" {
+				hostHits.Add(1)
+			}
+			return &http.Response{
+				StatusCode: http.StatusUnauthorized,
+				Header:     http.Header{},
+				Body:       http.NoBody,
+				Request:    req,
+			}, nil
+		})
+		c, err := NewClient("http://centreon.invalid", WithAPIToken("test-token"),
+			WithHTTPClient(&http.Client{Transport: rt}))
+		if err != nil {
+			t.Fatalf("NewClient: %v", err)
+		}
+		c.username = "admin"
+		c.password = "secret"
+		c.token = "expired-token"
 
-	// Occupy the re-auth semaphore and never release it: reauthenticate must fall
-	// back to the context, not block forever.
-	c.loginSem <- struct{}{}
+		// Occupy the re-auth semaphore and never release it: reauthenticate must
+		// fall back to the context, not block forever.
+		c.loginSem <- struct{}{}
 
-	var hostHits atomic.Int32
-	mux.HandleFunc("GET /centreon/api/latest/hosts", func(w http.ResponseWriter, _ *http.Request) {
-		hostHits.Add(1)
-		w.WriteHeader(http.StatusUnauthorized)
+		// A deadline, not a pre-cancelled context: the first request must
+		// succeed (return 401) so execution reaches the semaphore-guarded re-auth
+		// path. A pre-cancelled context would instead short-circuit the very
+		// first sendRequest in do() and never exercise acquireLogin's ctx.Done()
+		// arm.
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		defer cancel()
+
+		done := make(chan error, 1)
+		go func() {
+			var result map[string]string
+			done <- c.get(ctx, "/hosts", &result)
+		}()
+
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("err = %v, want context.DeadlineExceeded", err)
+			}
+			// Positive control: the /hosts request must have been served (401) so
+			// execution reached the semaphore-guarded re-auth path and blocked in
+			// acquireLogin. The retry never fires (reauthenticate returns the ctx
+			// error), so the transport sees the request exactly once.
+			if got := hostHits.Load(); got != 1 {
+				t.Errorf("hosts requests = %d, want 1 (request must reach acquireLogin)", got)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("do() did not return after the context deadline; acquireLogin ignored ctx")
+		}
 	})
-
-	// A short deadline, not a pre-cancelled context: the first request must
-	// succeed (return 401) so execution reaches the semaphore-guarded re-auth
-	// path. A pre-cancelled context would instead short-circuit the very first
-	// sendRequest in do() and never exercise acquireLogin's ctx.Done() arm. The
-	// deadline is generous relative to a local httptest round trip, so the block
-	// happens in acquireLogin; the 2s bound below fails fast if that arm is gone.
-	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
-	defer cancel()
-
-	done := make(chan error, 1)
-	go func() {
-		var result map[string]string
-		done <- c.get(ctx, "/hosts", &result)
-	}()
-
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
-			t.Errorf("err = %v, want context.DeadlineExceeded or context.Canceled", err)
-		}
-		// Positive control: the /hosts request must have been served (401) so
-		// execution reached the semaphore-guarded re-auth path and blocked in
-		// acquireLogin, rather than the first sendRequest timing out earlier and
-		// verifying nothing. The retry never fires (reauthenticate returns the
-		// ctx error), so the handler is hit exactly once.
-		if got := hostHits.Load(); got != 1 {
-			t.Errorf("hosts handler hit %d times, want 1 (request must reach acquireLogin)", got)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("do() did not return after the context deadline; acquireLogin ignored ctx")
-	}
 }
+
+// roundTripFunc adapts a function to http.RoundTripper.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 // TestReauthLoginFailure_Logged verifies that a failed re-authentication (login
 // rejected with a 4xx) emits a distinct error line so the operator can see the

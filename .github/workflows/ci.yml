@@ -92,11 +92,13 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           check-latest: true
 
-      # The tag adds the integration tests to the normal files. They need a live
-      # Centreon server, so CI cannot run them, but this catches code that no
-      # longer compiles.
+      # The integration tag adds the integration tests to the normal files. They
+      # need a live Centreon server, so CI cannot run them, but this catches code
+      # that no longer compiles. The ruleguard tag does the same for the lint
+      # rules in rules/: golangci-lint skips a rules file that does not compile,
+      # so its rules would silently stop running.
       - name: go vet
-        run: go vet -tags integration ./...
+        run: go vet -tags integration,ruleguard ./...
 
       - name: Check formatting
         run: |
