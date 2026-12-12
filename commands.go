@@ -175,9 +175,10 @@ type CommandService struct {
 // ErrUnsupportedListOption before a request is sent, because the server would
 // otherwise ignore it and return every command. The supported set is: Eq, In
 // and Lk (as a %...% pattern) on "name"; Eq and In on "type" (with CommandType
-// values); And of conditions on different fields or operators; sorting by
-// "name" or "type"; and page and limit. See "Commands and connectors on
-// Centreon 26.10" in doc/querying.md.
+// values); And of conditions with at most one Eq or In and one Lk per field;
+// sorting by "name" or "type"; and page and limit. On 26.10 Meta.Limit is the
+// WithLimit value when it is positive, and 0 otherwise. See "Commands and
+// connectors on Centreon 26.10" in doc/querying.md.
 func (s *CommandService) List(ctx context.Context, opts ...ListOption) (*ListResponse[Command], error) {
 	return listCollection[Command](ctx, s.client, "/configuration/commands", commandsCollection, opts)
 }
@@ -202,11 +203,12 @@ func (s *CommandService) Get(ctx context.Context, id int) (*Command, error) {
 //
 // Unlike the other Create methods in this package, which return only the new
 // ID, Create returns the full Command decoded from the API response, which
-// spares callers a lookup to recover what they just created. Centreon 26.10 also
-// has a per-id GET (used by Get), PATCH and DELETE route that this client does
-// not wrap yet. Centreon 25.10 has no per-id route (GET, PUT, PATCH, and
-// DELETE on /configuration/commands/{id} all return 404), so there a created
-// command cannot be read back by ID, changed, or removed through this client.
+// spares callers a lookup to recover what they just created. Get reads a
+// command back by ID on every version. Centreon 26.10 also has per-id PATCH and
+// DELETE routes that this client does not wrap yet. Centreon 25.10 has no
+// per-id route (GET, PUT, PATCH, and DELETE on /configuration/commands/{id} all
+// return 404), so there a created command cannot be changed or removed through
+// this client.
 func (s *CommandService) Create(ctx context.Context, req CreateCommandRequest) (*Command, error) {
 	used, modern, err := s.client.apiPlatformCollections(ctx)
 	if err != nil {
