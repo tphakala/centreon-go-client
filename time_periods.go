@@ -2,6 +2,7 @@ package centreon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 )
@@ -108,6 +109,9 @@ func (s *TimePeriodService) Get(ctx context.Context, id int) (*TimePeriod, error
 
 // Create creates a new time period and returns its ID.
 func (s *TimePeriodService) Create(ctx context.Context, req *CreateTimePeriodRequest) (int, error) {
+	if req == nil {
+		return 0, errors.New("centreon: nil CreateTimePeriodRequest")
+	}
 	// Normalize nil slices to empty arrays on a copy so the caller's request
 	// struct is left unmodified (the API rejects null for these fields).
 	body := *req
@@ -129,6 +133,9 @@ func (s *TimePeriodService) Create(ctx context.Context, req *CreateTimePeriodReq
 // an HTTP 400 "[exceptions] required" response. Normalization is applied to a
 // copy so the caller's request struct is left unmodified.
 func (s *TimePeriodService) Update(ctx context.Context, id int, req *UpdateTimePeriodRequest) error {
+	if req == nil {
+		return errors.New("centreon: nil UpdateTimePeriodRequest")
+	}
 	body := *req
 	body.Days = nilToEmpty(body.Days)
 	body.Templates = nilToEmpty(body.Templates)

@@ -374,6 +374,9 @@ func (s *HostService) Get(ctx context.Context, id int) (*HostDetail, error) {
 
 // Create creates a new host and returns its ID.
 func (s *HostService) Create(ctx context.Context, req *CreateHostRequest) (int, error) {
+	if req == nil {
+		return 0, errors.New("centreon: nil CreateHostRequest")
+	}
 	var result struct {
 		ID int `json:"id"`
 	}
@@ -385,6 +388,9 @@ func (s *HostService) Create(ctx context.Context, req *CreateHostRequest) (int, 
 
 // Update updates an existing host using PATCH.
 func (s *HostService) Update(ctx context.Context, id int, req *UpdateHostRequest) error {
+	if req == nil {
+		return errors.New("centreon: nil UpdateHostRequest")
+	}
 	return s.client.patch(ctx, fmt.Sprintf("/configuration/hosts/%d", id), req)
 }
 

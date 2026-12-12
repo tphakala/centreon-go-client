@@ -2,6 +2,7 @@ package centreon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 	"time"
@@ -83,11 +84,17 @@ func (s *AcknowledgementService) ListForService(ctx context.Context, hostID, ser
 
 // CreateForHost acknowledges the given host.
 func (s *AcknowledgementService) CreateForHost(ctx context.Context, hostID int, req *CreateHostAcknowledgementRequest) error {
+	if req == nil {
+		return errors.New("centreon: nil CreateHostAcknowledgementRequest")
+	}
 	return s.client.post(ctx, fmt.Sprintf("/monitoring/hosts/%d/acknowledgements", hostID), req, nil)
 }
 
 // CreateForService acknowledges the given service on a host.
 func (s *AcknowledgementService) CreateForService(ctx context.Context, hostID, serviceID int, req *CreateServiceAcknowledgementRequest) error {
+	if req == nil {
+		return errors.New("centreon: nil CreateServiceAcknowledgementRequest")
+	}
 	return s.client.post(ctx, fmt.Sprintf("/monitoring/hosts/%d/services/%d/acknowledgements", hostID, serviceID), req, nil)
 }
 

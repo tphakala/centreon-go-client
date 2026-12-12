@@ -3,6 +3,7 @@ package centreon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 )
@@ -68,6 +69,9 @@ func (s *AuthenticationProviderService) GetLocal(ctx context.Context) (*LocalPro
 
 // UpdateLocal replaces the local password-policy provider (PUT, full replace).
 func (s *AuthenticationProviderService) UpdateLocal(ctx context.Context, req *LocalProvider) error {
+	if req == nil {
+		return errors.New("centreon: nil LocalProvider")
+	}
 	return s.client.put(ctx, authProvidersBase+"/local", req)
 }
 
@@ -199,6 +203,9 @@ func (s *AuthenticationProviderService) GetOpenID(ctx context.Context) (*OpenIDP
 // endpoint also accepts PATCH for a partial update, but that subset is not
 // modeled here.
 func (s *AuthenticationProviderService) UpdateOpenID(ctx context.Context, req *OpenIDProvider) error {
+	if req == nil {
+		return errors.New("centreon: nil OpenIDProvider")
+	}
 	return s.client.put(ctx, authProvidersBase+"/openid", req)
 }
 
@@ -297,6 +304,9 @@ func (s *AuthenticationProviderService) GetSAML(ctx context.Context) (*SAMLProvi
 
 // UpdateSAML replaces the SAML provider (PUT, full replace).
 func (s *AuthenticationProviderService) UpdateSAML(ctx context.Context, req *SAMLProvider) error {
+	if req == nil {
+		return errors.New("centreon: nil SAMLProvider")
+	}
 	return s.client.put(ctx, authProvidersBase+"/saml", req)
 }
 
@@ -326,5 +336,8 @@ func (s *AuthenticationProviderService) GetWebSSO(ctx context.Context) (*WebSSOP
 
 // UpdateWebSSO replaces the Web SSO provider (PUT, full replace).
 func (s *AuthenticationProviderService) UpdateWebSSO(ctx context.Context, req *WebSSOProvider) error {
+	if req == nil {
+		return errors.New("centreon: nil WebSSOProvider")
+	}
 	return s.client.put(ctx, authProvidersBase+"/web-sso", req)
 }

@@ -2,6 +2,7 @@ package centreon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 	"time"
@@ -103,6 +104,9 @@ func (s *DowntimeService) ListForService(ctx context.Context, hostID, serviceID 
 // verified against Centreon 25.10.16). Truncation is applied to a copy, so the
 // caller's request is left unmodified.
 func (s *DowntimeService) CreateForHost(ctx context.Context, hostID int, req *CreateHostDowntimeRequest) error {
+	if req == nil {
+		return errors.New("centreon: nil CreateHostDowntimeRequest")
+	}
 	body := *req
 	body.StartTime = body.StartTime.Truncate(time.Second)
 	body.EndTime = body.EndTime.Truncate(time.Second)
@@ -117,6 +121,9 @@ func (s *DowntimeService) CreateForHost(ctx context.Context, hostID int, req *Cr
 // 25.10.16). Truncation is applied to a copy, so the caller's request is left
 // unmodified.
 func (s *DowntimeService) CreateForService(ctx context.Context, hostID, serviceID int, req *CreateServiceDowntimeRequest) error {
+	if req == nil {
+		return errors.New("centreon: nil CreateServiceDowntimeRequest")
+	}
 	body := *req
 	body.StartTime = body.StartTime.Truncate(time.Second)
 	body.EndTime = body.EndTime.Truncate(time.Second)

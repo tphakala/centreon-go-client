@@ -2,6 +2,7 @@ package centreon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 	"log/slog"
@@ -121,6 +122,9 @@ func (s *TokenService) All(ctx context.Context, opts ...ListOption) iter.Seq2[*T
 // the endpoint useless. The caller owns the secret from here: store it securely
 // and never log it.
 func (s *TokenService) Create(ctx context.Context, req *CreateTokenRequest) (*Token, error) {
+	if req == nil {
+		return nil, errors.New("centreon: nil CreateTokenRequest")
+	}
 	body := *req
 	if body.ExpirationDate != nil {
 		t := body.ExpirationDate.Truncate(time.Second)

@@ -1,6 +1,9 @@
 package centreon
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // CurrentUserParameters is the profile and UI preferences of the authenticated
 // user, returned by GET /configuration/users/current/parameters. DefaultPage is
@@ -116,5 +119,8 @@ type UpdateCurrentUserParametersRequest struct {
 // via PATCH /configuration/users/current/parameters. Only the non-nil fields of
 // req are sent.
 func (s *CurrentUserService) UpdateParameters(ctx context.Context, req *UpdateCurrentUserParametersRequest) error {
+	if req == nil {
+		return errors.New("centreon: nil UpdateCurrentUserParametersRequest")
+	}
 	return s.client.patch(ctx, "/configuration/users/current/parameters", req)
 }

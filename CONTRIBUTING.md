@@ -48,6 +48,7 @@ Requires Go 1.27+ and [golangci-lint](https://golangci-lint.run/) v2.15+.
 - `Get()` for direct GET endpoints, `GetByID()` for filtered list lookups
 - `Create()` returns `(int, error)`
 - `Update()` / `Delete()` return `error`
+- A write method that takes a pointer request returns a `centreon: nil <Type>` error for a nil request, before sending anything; add it to `TestNilRequestGuards`
 
 ## Running Tests
 
