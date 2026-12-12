@@ -41,6 +41,18 @@ func (s *NotificationPolicyService) GetForHost(ctx context.Context, hostID int) 
 //
 // On Centreon Web 25.10.x this may return an *APIError with HTTP 500 or 404 for
 // some hosts or services; see NotificationPolicyService for details.
+//
+// For a service that is deactivated, Centreon answers HTTP 500. The legacy
+// recipient lookup behind this route reads the service only when
+// service_activate is '1' and passes the missing row on as null to a function
+// that requires an array (www/class/config-generate/service.class.php:195-198
+// and :418-429, abstract/service.class.php:213 and :226, called from
+// src/Core/Infrastructure/Configuration/NotificationPolicy/Repository/LegacyReadServiceNotificationRepository.php:115-119,
+// Centreon develop branch at 481128429fca). Observed on Centreon Web 25.10.20
+// as an admin: the message is "AbstractService::getContactGroups(): Argument #1
+// ($service) must be of type array, null given". For a user who is not an
+// admin, the access check (FindServiceNotificationPolicy.php:204-221) can
+// answer 404 before that lookup runs; that path is NOT MEASURED.
 func (s *NotificationPolicyService) GetForService(ctx context.Context, hostID, serviceID int) (*NotificationPolicy, error) {
 	var np NotificationPolicy
 	if err := s.client.get(ctx, fmt.Sprintf("/configuration/hosts/%d/services/%d/notification-policy", hostID, serviceID), &np); err != nil {

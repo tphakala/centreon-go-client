@@ -2,12 +2,18 @@ package centreon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"iter"
 )
 
 // Service represents a Centreon service configuration resource.
+//
+// On Centreon Cloud the list sends a service's hosts under the key "host"
+// instead of "hosts" (FindServicesSaasPresenter.php:55 against
+// FindServicesOnPremPresenter.php:55, centreon/centreon develop at
+// 481128429fca); UnmarshalJSON fills Hosts from either key.
 type Service struct {
 	ID                  int        `json:"id"`
 	Name                string     `json:"name"`
@@ -21,6 +27,25 @@ type Service struct {
 	NormalCheckInterval *int       `json:"normal_check_interval"`
 	RetryCheckInterval  *int       `json:"retry_check_interval"`
 	IsActivated         bool       `json:"is_activated"`
+}
+
+// UnmarshalJSON decodes a service, taking Hosts from the "hosts" key when it is
+// present and not null, and from the "host" key otherwise. Marshaling is
+// unchanged and always uses "hosts".
+func (s *Service) UnmarshalJSON(data []byte) error {
+	type plain Service
+	var aux struct {
+		plain
+		Host []NamedRef `json:"host"`
+	}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	if aux.Hosts == nil {
+		aux.Hosts = aux.Host
+	}
+	*s = Service(aux.plain)
+	return nil
 }
 
 // ServiceMacro is a custom macro as returned by ServiceService.Get
@@ -55,6 +80,18 @@ func (m ServiceMacro) ToMacro() Macro {
 // returned. Centreon reads them with findByServiceIds on the service's own id
 // only (src/Core/Service/Application/UseCase/GetService/GetService.php:95 and
 // :111, develop branch at 9165df98).
+//
+// On Centreon Cloud the read returns a reduced field set
+// (GetServiceSaasPresenter.php against GetServiceOnPremPresenter.php, chosen at
+// GetServiceController.php:52, centreon/centreon develop at 481128429fca). The
+// toggles and flags that only an on-premises server sends are pointers
+// (ActiveCheckEnabled, PassiveCheckEnabled, VolatilityEnabled,
+// NotificationEnabled, FlapDetectionEnabled, IsContactAdditiveInheritance,
+// IsContactGroupAdditiveInheritance and IsActivated) and read nil when the
+// server did not send them. For the integer toggles 0 means no, 1 yes and 2 the
+// inherited default. Comment and IconAlternative read "" (an empty value from
+// an on-premises server also reads ""), and EventHandlerCommandArgs reads nil
+// when the server did not send it.
 type ServiceDetail struct {
 	ID        int    `json:"id"`
 	Name      string `json:"name"`
@@ -70,24 +107,24 @@ type ServiceDetail struct {
 	MaxCheckAttempts    *int     `json:"max_check_attempts"`
 	NormalCheckInterval *int     `json:"normal_check_interval"`
 	RetryCheckInterval  *int     `json:"retry_check_interval"`
-	ActiveCheckEnabled  int      `json:"active_check_enabled"`
-	PassiveCheckEnabled int      `json:"passive_check_enabled"`
-	VolatilityEnabled   int      `json:"volatility_enabled"`
+	ActiveCheckEnabled  *int     `json:"active_check_enabled"`
+	PassiveCheckEnabled *int     `json:"passive_check_enabled"`
+	VolatilityEnabled   *int     `json:"volatility_enabled"`
 
-	NotificationEnabled               int  `json:"notification_enabled"`
-	IsContactAdditiveInheritance      bool `json:"is_contact_additive_inheritance"`
-	IsContactGroupAdditiveInheritance bool `json:"is_contact_group_additive_inheritance"`
-	NotificationInterval              *int `json:"notification_interval"`
-	NotificationTimeperiodID          *int `json:"notification_timeperiod_id"`
-	NotificationType                  *int `json:"notification_type"`
-	FirstNotificationDelay            *int `json:"first_notification_delay"`
-	RecoveryNotificationDelay         *int `json:"recovery_notification_delay"`
-	AcknowledgementTimeout            *int `json:"acknowledgement_timeout"`
+	NotificationEnabled               *int  `json:"notification_enabled"`
+	IsContactAdditiveInheritance      *bool `json:"is_contact_additive_inheritance"`
+	IsContactGroupAdditiveInheritance *bool `json:"is_contact_group_additive_inheritance"`
+	NotificationInterval              *int  `json:"notification_interval"`
+	NotificationTimeperiodID          *int  `json:"notification_timeperiod_id"`
+	NotificationType                  *int  `json:"notification_type"`
+	FirstNotificationDelay            *int  `json:"first_notification_delay"`
+	RecoveryNotificationDelay         *int  `json:"recovery_notification_delay"`
+	AcknowledgementTimeout            *int  `json:"acknowledgement_timeout"`
 
 	FreshnessChecked   int  `json:"freshness_checked"`
 	FreshnessThreshold *int `json:"freshness_threshold"`
 
-	FlapDetectionEnabled int  `json:"flap_detection_enabled"`
+	FlapDetectionEnabled *int `json:"flap_detection_enabled"`
 	LowFlapThreshold     *int `json:"low_flap_threshold"`
 	HighFlapThreshold    *int `json:"high_flap_threshold"`
 
@@ -102,7 +139,7 @@ type ServiceDetail struct {
 	IconID          *int   `json:"icon_id"`
 	IconAlternative string `json:"icon_alternative,omitzero"`
 	SeverityID      *int   `json:"severity_id"`
-	IsActivated     bool   `json:"is_activated"`
+	IsActivated     *bool  `json:"is_activated"`
 
 	Categories []NamedRef     `json:"categories,omitzero"`
 	Groups     []NamedRef     `json:"groups,omitzero"`

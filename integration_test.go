@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -523,6 +525,27 @@ func wantMaskedMacro(t *testing.T, macroName string, isPassword bool, value *str
 	}
 }
 
+// wantFieldsSet fails for each named field of the struct v points at that is
+// nil. On-premises Centreon sends every toggle and flag these tests pass, so a
+// nil one means the key was dropped or sent as null.
+func wantFieldsSet(t *testing.T, label string, v any, fields ...string) {
+	t.Helper()
+	rv := reflect.ValueOf(v)
+	if rv.Kind() == reflect.Pointer {
+		rv = rv.Elem()
+	}
+	for _, name := range fields {
+		f := rv.FieldByName(name)
+		if !f.IsValid() {
+			t.Errorf("%s: no field %s", label, name)
+			continue
+		}
+		if f.Kind() != reflect.Pointer || f.IsNil() {
+			t.Errorf("%s.%s is not set (nil or not a pointer), want the on-premises value", label, name)
+		}
+	}
+}
+
 func TestIntegration_HostMacroLifecycle(t *testing.T) {
 	client := newIntegrationClient(t)
 	serverID := defaultMonitoringServerID(t, client)
@@ -551,6 +574,10 @@ func TestIntegration_HostMacroLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Hosts.Get(%d): %v", hostID, err)
 	}
+
+	wantFieldsSet(t, "HostDetail", h,
+		"ActiveCheckEnabled", "PassiveCheckEnabled", "NotificationEnabled", "FlapDetectionEnabled",
+		"AddInheritedContact", "AddInheritedContactGroup")
 
 	m := findHostMacro(h.Macros, "GOITMACRO")
 	if m == nil {
@@ -620,6 +647,22 @@ func TestIntegration_ServiceMacroLifecycle(t *testing.T) {
 	svc, err := client.Services.Get(t.Context(), svcID)
 	if err != nil {
 		t.Fatalf("Services.Get(%d): %v", svcID, err)
+	}
+
+	wantFieldsSet(t, "ServiceDetail", svc,
+		"ActiveCheckEnabled", "PassiveCheckEnabled", "VolatilityEnabled", "NotificationEnabled",
+		"FlapDetectionEnabled", "IsContactAdditiveInheritance", "IsContactGroupAdditiveInheritance", "IsActivated")
+
+	// The list path decodes through Service.UnmarshalJSON; an on-premises
+	// server sends the hosts under "hosts".
+	byHost, err := client.Services.ListByHost(t.Context(), hostID)
+	if err != nil {
+		t.Fatalf("Services.ListByHost(%d): %v", hostID, err)
+	}
+	if !slices.ContainsFunc(byHost.Result, func(s Service) bool {
+		return s.ID == svcID && slices.ContainsFunc(s.Hosts, func(h NamedRef) bool { return h.ID == hostID })
+	}) {
+		t.Errorf("ListByHost(%d) has no service %d with host %d in Hosts", hostID, svcID, hostID)
 	}
 
 	m := findServiceMacro(svc.Macros, "GOITSVCMACRO")
@@ -1263,6 +1306,16 @@ func TestIntegration_HostTemplateGet(t *testing.T) {
 	if detail.Name != name {
 		t.Errorf("Get Name = %q, want %q", detail.Name, name)
 	}
+	wantFieldsSet(t, "HostTemplateDetail", detail,
+		"ActiveCheckEnabled", "PassiveCheckEnabled", "NotificationEnabled", "FlapDetectionEnabled",
+		"AddInheritedContact", "AddInheritedContactGroup")
+	listed, err := client.HostTemplates.GetByID(t.Context(), id)
+	if err != nil {
+		t.Fatalf("HostTemplates.GetByID(%d): %v", id, err)
+	}
+	wantFieldsSet(t, "HostTemplate", listed,
+		"ActiveCheckEnabled", "PassiveCheckEnabled", "NotificationEnabled", "FlapDetectionEnabled",
+		"EventHandlerEnabled", "AddInheritedContact", "AddInheritedContactGroup")
 	// A freshly created bare template carries no relationships; asserting the
 	// detail decodes cleanly is the point here. The populated-relationship
 	// decode is pinned by the unit test, and template macros by
@@ -1298,6 +1351,16 @@ func TestIntegration_ServiceTemplateGet(t *testing.T) {
 	if detail.Name != name {
 		t.Errorf("Get Name = %q, want %q", detail.Name, name)
 	}
+	svcTplFields := []string{
+		"ActiveCheckEnabled", "PassiveCheckEnabled", "VolatilityEnabled", "NotificationEnabled",
+		"FlapDetectionEnabled", "EventHandlerEnabled", "IsContactAdditiveInheritance", "IsContactGroupAdditiveInheritance",
+	}
+	wantFieldsSet(t, "ServiceTemplateDetail", detail, svcTplFields...)
+	listed, err := client.ServiceTemplates.GetByID(t.Context(), id)
+	if err != nil {
+		t.Fatalf("ServiceTemplates.GetByID(%d): %v", id, err)
+	}
+	wantFieldsSet(t, "ServiceTemplate", listed, svcTplFields...)
 	t.Logf("service template %d detail OK: %d categories, %d groups, %d macros",
 		id, len(detail.Categories), len(detail.Groups), len(detail.Macros))
 }

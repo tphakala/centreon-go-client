@@ -433,7 +433,9 @@ func TestHostService_Update_WithRelationshipFields(t *testing.T) {
 
 // realisticHostDetailJSON returns a full GET /configuration/hosts/{id} detail
 // payload (Centreon 25.10+) for host 42, exercising nullable fields and both a
-// plain and a password (null-value) macro.
+// plain and a password (null-value) macro. Its key set is that of
+// GetHostOnPremPresenter.php (centreon/centreon develop at 481128429fca), which
+// sends every toggle and flag.
 func realisticHostDetailJSON() map[string]any {
 	return map[string]any{
 		"id":                          42,
@@ -511,6 +513,12 @@ func TestHostService_Get(t *testing.T) {
 	if h.MaxCheckAttempts == nil || *h.MaxCheckAttempts != 3 {
 		t.Errorf("MaxCheckAttempts = %v, want 3", h.MaxCheckAttempts)
 	}
+	wantIntPtr(t, "ActiveCheckEnabled", h.ActiveCheckEnabled, 2)
+	wantIntPtr(t, "PassiveCheckEnabled", h.PassiveCheckEnabled, 2)
+	wantIntPtr(t, "NotificationEnabled", h.NotificationEnabled, 2)
+	wantIntPtr(t, "FlapDetectionEnabled", h.FlapDetectionEnabled, 0)
+	wantBoolPtr(t, "AddInheritedContactGroup", h.AddInheritedContactGroup, false)
+	wantBoolPtr(t, "AddInheritedContact", h.AddInheritedContact, false)
 	if len(h.Templates) != 1 || h.Templates[0].ID != 684 {
 		t.Errorf("Templates = %+v, want [{ID:684 ...}]", h.Templates)
 	}

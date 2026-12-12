@@ -125,6 +125,16 @@ type Host struct {
 // are raw IDs. Per the Centreon 25.10 API, Macros lists only macros defined
 // directly on the host; macros inherited from parent templates or commands
 // are not returned.
+//
+// On Centreon Cloud the read returns a reduced field set
+// (GetHostSaasPresenter.php against GetHostOnPremPresenter.php,
+// centreon/centreon develop at 481128429fca). The toggles and flags that only
+// an on-premises server sends are pointers (ActiveCheckEnabled,
+// PassiveCheckEnabled, NotificationEnabled, FlapDetectionEnabled,
+// AddInheritedContact and AddInheritedContactGroup) and read nil when the
+// server did not send them. For the integer toggles 0 means no, 1 yes and 2 the
+// inherited default. Comment and IconAlternative read "" (an empty value from
+// an on-premises server also reads "").
 type HostDetail struct {
 	ID                 int    `json:"id"`
 	MonitoringServerID int    `json:"monitoring_server_id"`
@@ -145,23 +155,23 @@ type HostDetail struct {
 	MaxCheckAttempts    *int     `json:"max_check_attempts"`
 	NormalCheckInterval *int     `json:"normal_check_interval"`
 	RetryCheckInterval  *int     `json:"retry_check_interval"`
-	ActiveCheckEnabled  int      `json:"active_check_enabled"`
-	PassiveCheckEnabled int      `json:"passive_check_enabled"`
+	ActiveCheckEnabled  *int     `json:"active_check_enabled"`
+	PassiveCheckEnabled *int     `json:"passive_check_enabled"`
 
-	NotificationEnabled       int  `json:"notification_enabled"`
-	NotificationOptions       *int `json:"notification_options"`
-	NotificationInterval      *int `json:"notification_interval"`
-	NotificationTimeperiodID  *int `json:"notification_timeperiod_id"`
-	AddInheritedContactGroup  bool `json:"add_inherited_contact_group"`
-	AddInheritedContact       bool `json:"add_inherited_contact"`
-	FirstNotificationDelay    *int `json:"first_notification_delay"`
-	RecoveryNotificationDelay *int `json:"recovery_notification_delay"`
-	AcknowledgementTimeout    *int `json:"acknowledgement_timeout"`
+	NotificationEnabled       *int  `json:"notification_enabled"`
+	NotificationOptions       *int  `json:"notification_options"`
+	NotificationInterval      *int  `json:"notification_interval"`
+	NotificationTimeperiodID  *int  `json:"notification_timeperiod_id"`
+	AddInheritedContactGroup  *bool `json:"add_inherited_contact_group"`
+	AddInheritedContact       *bool `json:"add_inherited_contact"`
+	FirstNotificationDelay    *int  `json:"first_notification_delay"`
+	RecoveryNotificationDelay *int  `json:"recovery_notification_delay"`
+	AcknowledgementTimeout    *int  `json:"acknowledgement_timeout"`
 
 	FreshnessChecked   int  `json:"freshness_checked"`
 	FreshnessThreshold *int `json:"freshness_threshold"`
 
-	FlapDetectionEnabled int  `json:"flap_detection_enabled"`
+	FlapDetectionEnabled *int `json:"flap_detection_enabled"`
 	LowFlapThreshold     *int `json:"low_flap_threshold"`
 	HighFlapThreshold    *int `json:"high_flap_threshold"`
 

@@ -7,6 +7,21 @@ import (
 )
 
 // HostTemplate represents a Centreon host template configuration resource.
+//
+// On Centreon Cloud the list returns a reduced field set
+// (FindHostTemplatesSaasPresenter.php against
+// FindHostTemplatesOnPremPresenter.php, centreon/centreon develop at
+// 481128429fca). The toggles and flags that only an on-premises server sends
+// are pointers (ActiveCheckEnabled, PassiveCheckEnabled, NotificationEnabled,
+// FlapDetectionEnabled, EventHandlerEnabled, AddInheritedContact and
+// AddInheritedContactGroup) and read nil when the server did not send them. For
+// the integer toggles 0 means no, 1 yes and 2 the inherited default. Comment and
+// IconAlternative read "" (an empty value from an on-premises server also reads
+// ""), and CheckCommandArgs and EventHandlerCommandArgs read nil when the server
+// did not send them.
+//
+// EventHandlerEnabled is a pointer here but a plain int on HostTemplateDetail,
+// because only the Cloud list presenter leaves it out.
 type HostTemplate struct {
 	ID                  int    `json:"id"`
 	Name                string `json:"name"`
@@ -25,27 +40,27 @@ type HostTemplate struct {
 	TimezoneID *int `json:"timezone_id"`
 	SeverityID *int `json:"severity_id"`
 
-	ActiveCheckEnabled  int `json:"active_check_enabled"`
-	PassiveCheckEnabled int `json:"passive_check_enabled"`
+	ActiveCheckEnabled  *int `json:"active_check_enabled"`
+	PassiveCheckEnabled *int `json:"passive_check_enabled"`
 
-	NotificationEnabled       int  `json:"notification_enabled"`
-	NotificationOptions       *int `json:"notification_options"`
-	NotificationInterval      *int `json:"notification_interval"`
-	NotificationTimeperiodID  *int `json:"notification_timeperiod_id"`
-	AddInheritedContactGroup  bool `json:"add_inherited_contact_group"`
-	AddInheritedContact       bool `json:"add_inherited_contact"`
-	FirstNotificationDelay    *int `json:"first_notification_delay"`
-	RecoveryNotificationDelay *int `json:"recovery_notification_delay"`
-	AcknowledgementTimeout    *int `json:"acknowledgement_timeout"`
+	NotificationEnabled       *int  `json:"notification_enabled"`
+	NotificationOptions       *int  `json:"notification_options"`
+	NotificationInterval      *int  `json:"notification_interval"`
+	NotificationTimeperiodID  *int  `json:"notification_timeperiod_id"`
+	AddInheritedContactGroup  *bool `json:"add_inherited_contact_group"`
+	AddInheritedContact       *bool `json:"add_inherited_contact"`
+	FirstNotificationDelay    *int  `json:"first_notification_delay"`
+	RecoveryNotificationDelay *int  `json:"recovery_notification_delay"`
+	AcknowledgementTimeout    *int  `json:"acknowledgement_timeout"`
 
 	FreshnessChecked   int  `json:"freshness_checked"`
 	FreshnessThreshold *int `json:"freshness_threshold"`
 
-	FlapDetectionEnabled int  `json:"flap_detection_enabled"`
+	FlapDetectionEnabled *int `json:"flap_detection_enabled"`
 	LowFlapThreshold     *int `json:"low_flap_threshold"`
 	HighFlapThreshold    *int `json:"high_flap_threshold"`
 
-	EventHandlerEnabled     int      `json:"event_handler_enabled"`
+	EventHandlerEnabled     *int     `json:"event_handler_enabled"`
 	EventHandlerCommandID   *int     `json:"event_handler_command_id"`
 	EventHandlerCommandArgs []string `json:"event_handler_command_args,omitzero"`
 
@@ -66,6 +81,17 @@ type HostTemplate struct {
 // the list endpoint omits. The fields are redeclared flat (rather than
 // embedding HostTemplate) to match HostDetail/ServiceDetail and to insulate the
 // detail model from any future drift in the list endpoint.
+//
+// On Centreon Cloud the read returns a reduced field set
+// (GetHostTemplateSaasPresenter.php against GetHostTemplateOnPremPresenter.php,
+// centreon/centreon develop at 481128429fca). The toggles and flags that only
+// an on-premises server sends are pointers (ActiveCheckEnabled,
+// PassiveCheckEnabled, NotificationEnabled, FlapDetectionEnabled,
+// AddInheritedContact and AddInheritedContactGroup) and read nil when the
+// server did not send them. Comment and IconAlternative read "" (an empty value
+// from an on-premises server also reads ""), and EventHandlerCommandArgs reads
+// nil when the server did not send it. EventHandlerEnabled stays a plain int
+// because both presenters send it; see HostTemplate.
 type HostTemplateDetail struct {
 	ID                  int    `json:"id"`
 	Name                string `json:"name"`
@@ -84,23 +110,23 @@ type HostTemplateDetail struct {
 	TimezoneID *int `json:"timezone_id"`
 	SeverityID *int `json:"severity_id"`
 
-	ActiveCheckEnabled  int `json:"active_check_enabled"`
-	PassiveCheckEnabled int `json:"passive_check_enabled"`
+	ActiveCheckEnabled  *int `json:"active_check_enabled"`
+	PassiveCheckEnabled *int `json:"passive_check_enabled"`
 
-	NotificationEnabled       int  `json:"notification_enabled"`
-	NotificationOptions       *int `json:"notification_options"`
-	NotificationInterval      *int `json:"notification_interval"`
-	NotificationTimeperiodID  *int `json:"notification_timeperiod_id"`
-	AddInheritedContactGroup  bool `json:"add_inherited_contact_group"`
-	AddInheritedContact       bool `json:"add_inherited_contact"`
-	FirstNotificationDelay    *int `json:"first_notification_delay"`
-	RecoveryNotificationDelay *int `json:"recovery_notification_delay"`
-	AcknowledgementTimeout    *int `json:"acknowledgement_timeout"`
+	NotificationEnabled       *int  `json:"notification_enabled"`
+	NotificationOptions       *int  `json:"notification_options"`
+	NotificationInterval      *int  `json:"notification_interval"`
+	NotificationTimeperiodID  *int  `json:"notification_timeperiod_id"`
+	AddInheritedContactGroup  *bool `json:"add_inherited_contact_group"`
+	AddInheritedContact       *bool `json:"add_inherited_contact"`
+	FirstNotificationDelay    *int  `json:"first_notification_delay"`
+	RecoveryNotificationDelay *int  `json:"recovery_notification_delay"`
+	AcknowledgementTimeout    *int  `json:"acknowledgement_timeout"`
 
 	FreshnessChecked   int  `json:"freshness_checked"`
 	FreshnessThreshold *int `json:"freshness_threshold"`
 
-	FlapDetectionEnabled int  `json:"flap_detection_enabled"`
+	FlapDetectionEnabled *int `json:"flap_detection_enabled"`
 	LowFlapThreshold     *int `json:"low_flap_threshold"`
 	HighFlapThreshold    *int `json:"high_flap_threshold"`
 

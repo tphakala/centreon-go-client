@@ -52,9 +52,8 @@ func TestHostTemplateService_List_AllFields(t *testing.T) {
 					"severity_id":              nil,
 					"icon_id":                  nil,
 					"event_handler_command_id": nil,
-					// A JSON null for a plain-int toggle decodes to 0 with no
-					// error (encoding/json treats null into a non-pointer as a
-					// no-op), so it does not break the List decode.
+					// A JSON null for a toggle decodes to nil, like an absent
+					// key.
 					"active_check_enabled": nil,
 					"notification_enabled": nil,
 				},
@@ -77,23 +76,23 @@ func TestHostTemplateService_List_AllFields(t *testing.T) {
 	wantStr(t, "SNMPCommunity", tpl.SNMPCommunity, "public")
 	wantIntPtr(t, "TimezoneID", tpl.TimezoneID, 3)
 	wantIntPtr(t, "SeverityID", tpl.SeverityID, 7)
-	wantInt(t, "ActiveCheckEnabled", tpl.ActiveCheckEnabled, 2)
-	wantInt(t, "PassiveCheckEnabled", tpl.PassiveCheckEnabled, 1)
-	wantInt(t, "NotificationEnabled", tpl.NotificationEnabled, 2)
+	wantIntPtr(t, "ActiveCheckEnabled", tpl.ActiveCheckEnabled, 2)
+	wantIntPtr(t, "PassiveCheckEnabled", tpl.PassiveCheckEnabled, 1)
+	wantIntPtr(t, "NotificationEnabled", tpl.NotificationEnabled, 2)
 	wantIntPtr(t, "NotificationOptions", tpl.NotificationOptions, 5)
 	wantIntPtr(t, "NotificationInterval", tpl.NotificationInterval, 10)
 	wantIntPtr(t, "NotificationTimeperiodID", tpl.NotificationTimeperiodID, 4)
-	wantBool(t, "AddInheritedContactGroup", tpl.AddInheritedContactGroup, true)
-	wantBool(t, "AddInheritedContact", tpl.AddInheritedContact, true)
+	wantBoolPtr(t, "AddInheritedContactGroup", tpl.AddInheritedContactGroup, true)
+	wantBoolPtr(t, "AddInheritedContact", tpl.AddInheritedContact, true)
 	wantIntPtr(t, "FirstNotificationDelay", tpl.FirstNotificationDelay, 30)
 	wantIntPtr(t, "RecoveryNotificationDelay", tpl.RecoveryNotificationDelay, 15)
 	wantIntPtr(t, "AcknowledgementTimeout", tpl.AcknowledgementTimeout, 60)
 	wantInt(t, "FreshnessChecked", tpl.FreshnessChecked, 1)
 	wantIntPtr(t, "FreshnessThreshold", tpl.FreshnessThreshold, 120)
-	wantInt(t, "FlapDetectionEnabled", tpl.FlapDetectionEnabled, 2)
+	wantIntPtr(t, "FlapDetectionEnabled", tpl.FlapDetectionEnabled, 2)
 	wantIntPtr(t, "LowFlapThreshold", tpl.LowFlapThreshold, 20)
 	wantIntPtr(t, "HighFlapThreshold", tpl.HighFlapThreshold, 80)
-	wantInt(t, "EventHandlerEnabled", tpl.EventHandlerEnabled, 1)
+	wantIntPtr(t, "EventHandlerEnabled", tpl.EventHandlerEnabled, 1)
 	wantIntPtr(t, "EventHandlerCommandID", tpl.EventHandlerCommandID, 9)
 	wantStrSlice(t, "EventHandlerCommandArgs", tpl.EventHandlerCommandArgs, []string{"-w", "5"})
 	wantStr(t, "NoteURL", tpl.NoteURL, "http://note")
@@ -108,8 +107,8 @@ func TestHostTemplateService_List_AllFields(t *testing.T) {
 	wantNilIntPtr(t, "Result[1].SeverityID", nulls.SeverityID)
 	wantNilIntPtr(t, "Result[1].IconID", nulls.IconID)
 	wantNilIntPtr(t, "Result[1].EventHandlerCommandID", nulls.EventHandlerCommandID)
-	wantInt(t, "Result[1].ActiveCheckEnabled", nulls.ActiveCheckEnabled, 0)
-	wantInt(t, "Result[1].NotificationEnabled", nulls.NotificationEnabled, 0)
+	wantNilIntPtr(t, "Result[1].ActiveCheckEnabled", nulls.ActiveCheckEnabled)
+	wantNilIntPtr(t, "Result[1].NotificationEnabled", nulls.NotificationEnabled)
 }
 
 func TestHostTemplateService_List(t *testing.T) {
@@ -283,20 +282,20 @@ func TestHostTemplateService_Get(t *testing.T) {
 	wantStr(t, "SNMPCommunity", tpl.SNMPCommunity, "public")
 	wantNilIntPtr(t, "TimezoneID", tpl.TimezoneID)
 	wantIntPtr(t, "SeverityID", tpl.SeverityID, 7)
-	wantInt(t, "ActiveCheckEnabled", tpl.ActiveCheckEnabled, 2)
-	wantInt(t, "PassiveCheckEnabled", tpl.PassiveCheckEnabled, 1)
-	wantInt(t, "NotificationEnabled", tpl.NotificationEnabled, 2)
+	wantIntPtr(t, "ActiveCheckEnabled", tpl.ActiveCheckEnabled, 2)
+	wantIntPtr(t, "PassiveCheckEnabled", tpl.PassiveCheckEnabled, 1)
+	wantIntPtr(t, "NotificationEnabled", tpl.NotificationEnabled, 2)
 	wantIntPtr(t, "NotificationOptions", tpl.NotificationOptions, 5)
 	wantIntPtr(t, "NotificationInterval", tpl.NotificationInterval, 10)
 	wantIntPtr(t, "NotificationTimeperiodID", tpl.NotificationTimeperiodID, 4)
-	wantBool(t, "AddInheritedContactGroup", tpl.AddInheritedContactGroup, true)
-	wantBool(t, "AddInheritedContact", tpl.AddInheritedContact, true)
+	wantBoolPtr(t, "AddInheritedContactGroup", tpl.AddInheritedContactGroup, true)
+	wantBoolPtr(t, "AddInheritedContact", tpl.AddInheritedContact, true)
 	wantIntPtr(t, "FirstNotificationDelay", tpl.FirstNotificationDelay, 30)
 	wantIntPtr(t, "RecoveryNotificationDelay", tpl.RecoveryNotificationDelay, 15)
 	wantIntPtr(t, "AcknowledgementTimeout", tpl.AcknowledgementTimeout, 60)
 	wantInt(t, "FreshnessChecked", tpl.FreshnessChecked, 1)
 	wantIntPtr(t, "FreshnessThreshold", tpl.FreshnessThreshold, 120)
-	wantInt(t, "FlapDetectionEnabled", tpl.FlapDetectionEnabled, 2)
+	wantIntPtr(t, "FlapDetectionEnabled", tpl.FlapDetectionEnabled, 2)
 	wantIntPtr(t, "LowFlapThreshold", tpl.LowFlapThreshold, 20)
 	wantIntPtr(t, "HighFlapThreshold", tpl.HighFlapThreshold, 80)
 	wantInt(t, "EventHandlerEnabled", tpl.EventHandlerEnabled, 1)
