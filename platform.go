@@ -2,6 +2,9 @@ package centreon
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"strconv"
 )
 
@@ -89,19 +92,107 @@ func (f *PlatformFeatures) IsEnabled(flag string) bool {
 // (GET /platform/versions and /platform/installation/status). A consumer can
 // call Versions once at connect to detect the Centreon version and gate
 // endpoints that exist only on newer releases, instead of inferring support
-// from a 404. These endpoints live under /platform, not /configuration.
+// from a 404. These endpoints live under /platform, not /configuration. The
+// client also uses the version itself to choose the request format for the
+// commands and connectors endpoints.
 type PlatformService struct {
 	client *Client
 }
 
 // Versions returns the Centreon Web core version plus the module and widget
-// versions from GET /platform/versions.
+// versions from GET /platform/versions. A successful call also primes the
+// version the client caches for the commands and connectors endpoints, so
+// those make no probe of their own.
 func (s *PlatformService) Versions(ctx context.Context) (*PlatformVersions, error) {
+	return s.client.fetchVersions(ctx)
+}
+
+// fetchVersions requests GET /platform/versions and caches the Web version.
+func (c *Client) fetchVersions(ctx context.Context) (*PlatformVersions, error) {
 	var result PlatformVersions
-	if err := s.client.get(ctx, "/platform/versions", &result); err != nil {
+	if err := c.get(ctx, "/platform/versions", &result); err != nil {
 		return nil, err
 	}
+	web := result.Web
+	c.mu.Lock()
+	c.serverWeb = &web
+	c.mu.Unlock()
 	return &result, nil
+}
+
+// The commands and connectors endpoints became API Platform collections in
+// Centreon Web 26.10 (checked live on 26.10.2): a different query format and
+// body shape from the 25.10 and earlier collections.
+const (
+	apiPlatformMajor = 26
+	apiPlatformMinor = 10
+)
+
+// serverVersion returns the Centreon Web version, probing GET /platform/versions
+// on first use and caching the result in the client. A failed probe is not
+// cached, so the next call probes again. Concurrent first calls share one probe
+// through versionSem. c.mu is never held across the HTTP call.
+func (c *Client) serverVersion(ctx context.Context) (ComponentVersion, error) {
+	if v, ok := c.cachedServerVersion(); ok {
+		return v, nil
+	}
+	select {
+	case c.versionSem <- struct{}{}:
+	case <-ctx.Done():
+		return ComponentVersion{}, ctx.Err()
+	}
+	defer func() { <-c.versionSem }()
+
+	// Another goroutine may have finished the probe while this one waited.
+	if v, ok := c.cachedServerVersion(); ok {
+		return v, nil
+	}
+	versions, err := c.fetchVersions(ctx)
+	if err != nil {
+		return ComponentVersion{}, fmt.Errorf("centreon: detect Centreon version: %w", err)
+	}
+	return versions.Web, nil
+}
+
+func (c *Client) cachedServerVersion() (ComponentVersion, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.serverWeb == nil {
+		return ComponentVersion{}, false
+	}
+	return *c.serverWeb, true
+}
+
+// apiPlatformCollections reports whether the commands and connectors endpoints
+// use the 26.10 API Platform format. It also returns the version it decided on,
+// so a caller that finds the decision wrong can clear exactly that value with
+// forgetServerVersion.
+func (c *Client) apiPlatformCollections(ctx context.Context) (used ComponentVersion, modern bool, err error) {
+	used, err = c.serverVersion(ctx)
+	if err != nil {
+		return ComponentVersion{}, false, err
+	}
+	return used, (&PlatformVersions{Web: used}).AtLeast(apiPlatformMajor, apiPlatformMinor), nil
+}
+
+// forgetServerVersion drops the cached version, but only when it still equals
+// used. A request that decided on an old value and failed late therefore cannot
+// wipe a fresher one. The next call probes again, so a Centreon upgraded under a
+// long-running client recovers without a restart.
+func (c *Client) forgetServerVersion(used ComponentVersion) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.serverWeb != nil && *c.serverWeb == used {
+		c.serverWeb = nil
+	}
+}
+
+// isShapeMismatch reports whether err is a response body whose top-level JSON
+// type does not match the target: a bare array where an object was expected, or
+// the reverse. An item-level decode error carries a Field and is not a mismatch.
+func isShapeMismatch(err error) bool {
+	typeErr, ok := errors.AsType[*json.UnmarshalTypeError](err)
+	return ok && typeErr.Field == ""
 }
 
 // InstallationStatus returns the platform installation and upgrade status from

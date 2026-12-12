@@ -51,4 +51,4 @@ The `Relations` of role and group mappings are raw JSON, because their format ha
 
 ## Monitoring defaults
 
-`AdministrationParameters.Get` returns the default downtime and acknowledgement settings and the refresh intervals. The API does not allow changing them.
+`AdministrationParameters.Get` returns the default downtime and acknowledgement settings and the refresh intervals. The API does not allow changing them. `IsAdditiveInheritanceEnabled` and `MonitoringIntervalLength` exist on Centreon 26.10 and later, and are nil on earlier versions.

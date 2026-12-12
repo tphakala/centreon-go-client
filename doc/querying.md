@@ -51,7 +51,7 @@ resp, err := client.Hosts.List(ctx, centreon.WithSearch(filter))
 | `Rg` | regular expression |
 | `And`, `Or` | combine filters |
 
-Field names depend on the endpoint. For example, `Hosts.List` takes `name`, while `Monitoring.List` takes `host.name`. With a name the endpoint does not know, `Hosts.List` returns an error, but `Monitoring.List` ignores the condition and returns unfiltered results. The [Centreon API documentation](https://docs-api.centreon.com/api/centreon-web/) lists the fields for each endpoint.
+Commands and connectors on Centreon 26.10 accept only a subset of these, described [below](#commands-and-connectors-on-centreon-2610). Field names depend on the endpoint. For example, `Hosts.List` takes `name`, while `Monitoring.List` takes `host.name`. With a name the endpoint does not know, `Hosts.List` returns an error, but `Monitoring.List` ignores the condition and returns unfiltered results. The [Centreon API documentation](https://docs-api.centreon.com/api/centreon-web/) lists the fields for each endpoint.
 
 ## Resource status filters
 
@@ -80,3 +80,27 @@ Prefer these to searching by numeric status code, because hosts and services sha
 Calling the same option again adds values. `WithArrayFilter(key, values...)` sends any other filter of this kind.
 
 These filters follow the Centreon source code and have not yet been confirmed against a live server.
+
+## Commands and connectors on Centreon 26.10
+
+Centreon 26.10 reads filters from different query parameters on these two endpoints, and it ignores any filter it does not know and returns every row. So the client translates the options it can translate exactly, and returns an error for the rest before sending a request. The error wraps `centreon.ErrUnsupportedListOption`:
+
+```go
+_, err := client.Commands.List(ctx, centreon.WithSearch(centreon.Neq("name", "check_ping")))
+if errors.Is(err, centreon.ErrUnsupportedListOption) {
+	// Filter on the client side instead.
+}
+```
+
+What is supported:
+
+| Endpoint | Filters | Sort |
+|----------|---------|------|
+| `Commands` | `name`: `Eq`, `In`, `Lk`. `type`: `Eq`, `In`, with `CommandType` values. | `name`, `type` |
+| `Connectors` | `id`: `Eq`, `In`. `name`: `Eq`, `In`, `Lk`. | none |
+
+Combine filters with `And`, with at most one `Eq` or `In` per field (they share one parameter) and at most one `Lk` per field. `Or`, `Neq`, other operators, other fields and `WithArrayFilter` are not supported. A sort direction is `ASC` or `DESC`.
+
+`Lk` must be a pattern that starts and ends with `%`, such as `%ping%`. Centreon 26.10 wraps every value in `%` itself, while 25.10 uses the value as given, so a pattern without the wrapping would match different rows on the two versions. The `%` signs are real wildcards on both.
+
+The same calls work on Centreon 25.10 and earlier, where they are sent as a regular search. On 26.10, `Meta.Limit` is the value given to `WithLimit` when it is positive, and 0 otherwise.

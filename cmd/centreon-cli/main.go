@@ -285,7 +285,7 @@ func cmdCommands(ctx context.Context, client *centreon.Client) {
 	}
 	fmt.Printf("Commands (%d total, showing %d):\n", resp.Meta.Total, len(resp.Result))
 	for _, c := range resp.Result {
-		fmt.Printf("  %5d  type=%d  %-30s  %s\n", c.ID, c.Type, c.Name, c.CommandLine)
+		fmt.Printf("  %5d  type=%-13s  %-30s  %s\n", c.ID, c.Type, c.Name, c.CommandLine)
 	}
 }
 

@@ -51,7 +51,7 @@ func (c *Client) login(ctx context.Context) error {
 	}
 
 	fullURL := c.buildURL("/login")
-	resp, err := c.sendRequest(ctx, http.MethodPost, fullURL, reqBody)
+	resp, err := c.sendRequest(ctx, http.MethodPost, fullURL, acceptJSON, reqBody)
 	if err != nil {
 		return err
 	}
@@ -77,7 +77,7 @@ func (c *Client) login(ctx context.Context) error {
 // Uses sendRequest directly to avoid re-authenticating on 401.
 func (c *Client) Logout(ctx context.Context) error {
 	fullURL := c.buildURL("/logout")
-	resp, err := c.sendRequest(ctx, http.MethodGet, fullURL, nil)
+	resp, err := c.sendRequest(ctx, http.MethodGet, fullURL, acceptJSON, nil)
 	if err != nil {
 		return err
 	}

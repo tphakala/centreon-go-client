@@ -26,7 +26,7 @@ The Centreon API takes some getting used to: updates are PATCH on one resource a
 go get github.com/tphakala/centreon-go-client/v2
 ```
 
-Requires Go 1.27 or later. Some endpoints need Centreon 25.10 or later; the documentation marks them.
+Requires Go 1.27 or later. Some endpoints need Centreon 25.10 or later; the documentation marks them. Centreon 26.10 is supported, including its changed commands and connectors endpoints.
 
 ## Quick start
 

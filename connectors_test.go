@@ -1,12 +1,23 @@
 package centreon
 
 import (
+	"errors"
 	"net/http"
 	"testing"
 )
 
+// connectorsLDBody is a 26.10 connector collection: JSON-LD, with no commands
+// key on its members.
+func connectorsLDBody() map[string]any {
+	return ldCollection(7, map[string]any{
+		"@id": "/centreon/api/configuration/connectors/1", "@type": "Connector", "id": 1, "name": "Perl Connector",
+		"command_line": "perl", "description": "", "is_activated": true,
+	})
+}
+
 func TestConnectorService_List(t *testing.T) {
 	mux, c := newTestMux(t)
+	serveVersion(t, mux, "25", "10")
 
 	mux.HandleFunc("GET /centreon/api/latest/configuration/connectors", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -67,7 +78,93 @@ func TestConnectorService_List(t *testing.T) {
 	if len(resp.Result[1].Commands) != 1 {
 		t.Fatalf("len(Result[1].Commands) = %d, want 1", len(resp.Result[1].Commands))
 	}
-	if got := resp.Result[1].Commands[0]; got.ID != 93 || got.Type != 2 || got.Name != "check_something" {
-		t.Errorf("Result[1].Commands[0] = %+v, want {ID:93 Type:2 Name:check_something}", got)
+	if got := resp.Result[1].Commands[0]; got.ID != 93 || got.Type != CommandTypeCheck || got.Name != "check_something" {
+		t.Errorf("Result[1].Commands[0] = %+v, want {ID:93 Type:Check Name:check_something}", got)
+	}
+}
+
+func TestConnectorService_List_APIPlatform(t *testing.T) {
+	mux, c := newTestMux(t)
+	serveVersion(t, mux, "26", "10")
+	mux.HandleFunc("GET /centreon/api/latest/configuration/connectors", func(w http.ResponseWriter, r *http.Request) {
+		wantStr(t, "Accept", r.Header.Get("Accept"), "application/ld+json")
+		wantStrSlice(t, "id[eq]", r.URL.Query()["id[eq]"], []string{"1"})
+		writeJSON(w, http.StatusOK, connectorsLDBody())
+	})
+
+	resp, err := c.Connectors.List(t.Context(), WithSearch(Eq("id", 1)))
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(resp.Result) != 1 {
+		t.Fatalf("len(Result) = %d, want 1", len(resp.Result))
+	}
+	wantStr(t, "Name", resp.Result[0].Name, "Perl Connector")
+	if resp.Result[0].Commands != nil {
+		t.Errorf("Commands = %v, want nil on 26.10", resp.Result[0].Commands)
+	}
+	wantInt(t, "Meta.Total", resp.Meta.Total, 7)
+	// No WithLimit: Meta.Limit stays 0 and Meta.Page is the first page.
+	wantInt(t, "Meta.Limit", resp.Meta.Limit, 0)
+	wantInt(t, "Meta.Page", resp.Meta.Page, 1)
+}
+
+func TestConnectorService_Get(t *testing.T) {
+	tests := []struct {
+		name         string
+		major, minor string
+		serve        func(t *testing.T, w http.ResponseWriter, r *http.Request)
+		wantNotFound bool
+	}{
+		{
+			name: "26.10 per-id route", major: "26", minor: "10",
+			serve: func(t *testing.T, w http.ResponseWriter, r *http.Request) {
+				t.Helper()
+				wantStr(t, "path", r.URL.Path, "/centreon/api/latest/configuration/connectors/1")
+				writeJSON(w, http.StatusOK, map[string]any{"id": 1, "name": "Perl Connector", "command_line": "perl", "description": "", "is_activated": true})
+			},
+		},
+		{
+			name: "26.10 missing connector", major: "26", minor: "10", wantNotFound: true,
+			serve: func(_ *testing.T, w http.ResponseWriter, _ *http.Request) {
+				writeJSON(w, http.StatusNotFound, map[string]any{"code": 0, "message": "Resource not found."})
+			},
+		},
+		{
+			name: "25.10 filtered list", major: "25", minor: "10",
+			serve: func(t *testing.T, w http.ResponseWriter, r *http.Request) {
+				t.Helper()
+				wantStr(t, "path", r.URL.Path, "/centreon/api/latest/configuration/connectors")
+				wantStr(t, "search", r.URL.Query().Get("search"), `{"id":{"$eq":1}}`)
+				writeJSON(w, http.StatusOK, map[string]any{
+					"result": []map[string]any{{"id": 1, "name": "Perl Connector", "command_line": "perl", "description": nil, "commands": []any{}, "is_activated": true}},
+					"meta":   map[string]any{"page": 1, "limit": 10, "total": 1},
+				})
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			mux, c := newTestMux(t)
+			serveVersion(t, mux, tc.major, tc.minor)
+			handler := func(w http.ResponseWriter, r *http.Request) { tc.serve(t, w, r) }
+			mux.HandleFunc("GET /centreon/api/latest/configuration/connectors", handler)
+			mux.HandleFunc("GET /centreon/api/latest/configuration/connectors/1", handler)
+
+			got, err := c.Connectors.Get(t.Context(), 1)
+			if tc.wantNotFound {
+				nf, ok := errors.AsType[*NotFoundError](err)
+				if !ok {
+					t.Fatalf("Get error = %v, want *NotFoundError", err)
+				}
+				wantStr(t, "Resource", nf.Resource, "connector")
+				wantInt(t, "ID", nf.ID, 1)
+				return
+			}
+			if err != nil {
+				t.Fatalf("Get: %v", err)
+			}
+			wantStr(t, "Name", got.Name, "Perl Connector")
+		})
 	}
 }
