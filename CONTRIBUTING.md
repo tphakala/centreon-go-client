@@ -15,13 +15,13 @@ Requires Go 1.27+ and [golangci-lint](https://golangci-lint.run/) v2.15+.
 1. Create a feature branch from `main`
 2. Write tests first (TDD)
 3. Implement the feature
-4. Run checks: `go test -race ./... && golangci-lint run ./...`
+4. Run these checks: `gofmt -l .` (must list nothing), `go vet -tags integration ./...`, `go mod tidy -diff`, `go test -race ./...` and `golangci-lint run ./...`
 5. Commit (pre-commit hook runs automatically)
 6. Open a PR against `main`
 
 ## Code Style
 
-- Run `gofmt` — it's enforced by CI and pre-commit hook
+- Run `gofmt`; CI enforces it
 - Follow existing patterns in the codebase
 - One file per resource type (e.g., `hosts.go`, `host_groups.go`)
 - Tests in `*_test.go` with the same package (`package centreon`)

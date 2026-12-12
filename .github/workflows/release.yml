@@ -6,21 +6,27 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release:
     name: Create Release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-go@v7
         with:
           go-version: '1.27'
           check-latest: true
+          # This job can write to the repository, so it does not restore a build
+          # cache that other jobs wrote.
+          cache: false
 
       - name: Verify tests pass
         run: go test -race -count=1 ./...
@@ -29,4 +35,4 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ github.ref_name }}
-        run: gh release create "$TAG_NAME" --generate-notes
+        run: gh release create "$TAG_NAME" --verify-tag --generate-notes
