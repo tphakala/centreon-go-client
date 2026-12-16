@@ -503,7 +503,7 @@ func TestServiceTemplateService_Create_Macros(t *testing.T) {
 	}
 }
 
-func TestServiceTemplateService_Create_NoMacrosOmitsKey(t *testing.T) {
+func TestServiceTemplateService_Create_UnsetListsOmitKeys(t *testing.T) {
 	mux, c := newTestMux(t)
 
 	mux.HandleFunc("POST /centreon/api/latest/configuration/services/templates", func(w http.ResponseWriter, r *http.Request) {
@@ -511,13 +511,50 @@ func TestServiceTemplateService_Create_NoMacrosOmitsKey(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Errorf("decode body: %v", err)
 		}
-		if got, ok := body["macros"]; ok {
-			t.Errorf("unexpected macros key in POST body: %s", got)
+		for _, k := range []string{"macros", "check_command_args", "service_template_id", "host_templates", "service_categories"} {
+			if got, ok := body[k]; ok {
+				t.Errorf("unexpected %s key in POST body: %s", k, got)
+			}
 		}
 		writeJSON(w, http.StatusCreated, map[string]int{"id": 22})
 	})
 
-	if _, err := c.ServiceTemplates.Create(t.Context(), CreateServiceTemplateRequest{Name: "tpl-plain"}); err != nil {
+	if _, err := c.ServiceTemplates.Create(t.Context(), CreateServiceTemplateRequest{Name: "tpl-plain", Alias: "plain"}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+}
+
+func TestServiceTemplateService_Create_TemplateLinks(t *testing.T) {
+	mux, c := newTestMux(t)
+
+	mux.HandleFunc("POST /centreon/api/latest/configuration/services/templates", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		want := map[string]string{
+			"check_command_args":  `["-w","80"]`,
+			"service_template_id": `12`,
+			"host_templates":      `[4,2]`,
+			"service_categories":  `[7]`,
+		}
+		for k, v := range want {
+			if got := string(body[k]); got != v {
+				t.Errorf("%s = %s, want %s", k, got, v)
+			}
+		}
+		writeJSON(w, http.StatusCreated, map[string]int{"id": 23})
+	})
+
+	_, err := c.ServiceTemplates.Create(t.Context(), CreateServiceTemplateRequest{
+		Name:              "tpl-links",
+		Alias:             "links",
+		CheckCommandArgs:  []string{"-w", "80"},
+		ServiceTemplateID: 12,
+		HostTemplates:     []int{4, 2},
+		ServiceCategories: []int{7},
+	})
+	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 }
@@ -564,6 +601,64 @@ func TestServiceTemplateService_Update_Macros(t *testing.T) {
 			alias := "a"
 			err := c.ServiceTemplates.Update(t.Context(), 10, UpdateServiceTemplateRequest{Alias: &alias, Macros: tt.macros})
 			if err != nil {
+				t.Fatalf("Update: %v", err)
+			}
+		})
+	}
+}
+
+func TestServiceTemplateService_Update_TemplateLinks(t *testing.T) {
+	tests := []struct {
+		name string
+		req  UpdateServiceTemplateRequest
+		// want maps a JSON key to its raw value in the PATCH body; an empty
+		// value means the key must be absent.
+		want map[string]string
+	}{
+		{
+			name: "nil fields leave the keys absent",
+			req:  UpdateServiceTemplateRequest{},
+			want: map[string]string{
+				"check_command_args": "", "service_template_id": "", "host_templates": "", "service_categories": "",
+			},
+		},
+		{
+			name: "set fields are sent as given",
+			req: UpdateServiceTemplateRequest{
+				CheckCommandArgs:  &[]string{"-w", "80"},
+				ServiceTemplateID: new(12),
+				HostTemplates:     &[]int{4, 2},
+				ServiceCategories: &[]int{7},
+			},
+			want: map[string]string{
+				"check_command_args":  `["-w","80"]`,
+				"service_template_id": `12`,
+				"host_templates":      `[4,2]`,
+				"service_categories":  `[7]`,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mux, c := newTestMux(t)
+			mux.HandleFunc("PATCH /centreon/api/latest/configuration/services/templates/10", func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]json.RawMessage
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Errorf("decode body: %v", err)
+				}
+				for k, want := range tt.want {
+					got, ok := body[k]
+					switch {
+					case want == "" && ok:
+						t.Errorf("unexpected %s key in PATCH body: %s", k, got)
+					case want != "" && string(got) != want:
+						t.Errorf("%s = %s, want %s", k, got, want)
+					}
+				}
+				w.WriteHeader(http.StatusNoContent)
+			})
+
+			if err := c.ServiceTemplates.Update(t.Context(), 10, tt.req); err != nil {
 				t.Fatalf("Update: %v", err)
 			}
 		})

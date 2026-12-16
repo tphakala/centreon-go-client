@@ -149,11 +149,26 @@ type HostTemplateDetail struct {
 }
 
 // CreateHostTemplateRequest is the request body for creating a host template.
+//
+// Centreon requires both Name and Alias (required: [name, alias] in
+// AddHostTemplateOnPremSchema.json:6-9, branch dev-25.10.x at 9bf32708cf, under
+// Centreon's centreon/src/Core/HostTemplate/Infrastructure/API/AddHostTemplate).
+// An empty Alias is omitted from the body, and Centreon then answers HTTP 400.
 type CreateHostTemplateRequest struct {
-	Name           string  `json:"name"`
-	Alias          string  `json:"alias,omitzero"`
-	CheckCommandID int     `json:"check_command_id,omitzero"`
-	Macros         []Macro `json:"macros,omitzero"`
+	Name           string `json:"name"`
+	Alias          string `json:"alias,omitzero"`
+	CheckCommandID int    `json:"check_command_id,omitzero"`
+	// CheckCommandArgs are the check command arguments, in $ARG1$ order.
+	CheckCommandArgs []string `json:"check_command_args,omitzero"`
+	// Categories are the host category IDs.
+	Categories []int `json:"categories,omitzero"`
+	// Templates are the parent host template IDs in inheritance order.
+	// Centreon stores each position as the order and ignores a repeated ID
+	// (AddHostTemplate.php:229-245, in Centreon's
+	// centreon/src/Core/HostTemplate/Application/UseCase/AddHostTemplate,
+	// branch dev-25.10.x at 9bf32708cf).
+	Templates []int   `json:"templates,omitzero"`
+	Macros    []Macro `json:"macros,omitzero"`
 }
 
 // UpdateHostTemplateRequest is the request body for updating a host template (PATCH).
@@ -165,7 +180,31 @@ type UpdateHostTemplateRequest struct {
 	MaxCheckAttempts    *int    `json:"max_check_attempts,omitempty"`
 	NormalCheckInterval *int    `json:"normal_check_interval,omitempty"`
 	RetryCheckInterval  *int    `json:"retry_check_interval,omitempty"`
-	IsLocked            *bool   `json:"is_locked,omitempty"`
+	// IsLocked is not accepted by Centreon's PATCH schema.
+	//
+	// Deprecated: PartialUpdateHostTemplateOnPremSchema.json:5 sets
+	// additionalProperties to false and lists no is_locked property (branch
+	// dev-25.10.x at 9bf32708cf, under Centreon's
+	// centreon/src/Core/HostTemplate/Infrastructure/API/PartialUpdateHostTemplate),
+	// so a request that sets it fails schema validation. Kept for compatibility.
+	IsLocked *bool `json:"is_locked,omitempty"`
+	// CheckCommandArgs replaces the check command arguments. A pointer to an
+	// empty or nil slice clears them; nil leaves them untouched.
+	CheckCommandArgs *[]string `json:"check_command_args,omitempty"`
+	// Categories replaces the host categories. For a non-admin user Centreon
+	// compares the new list with the categories that user can see, so
+	// categories the user cannot see are neither listed nor removed
+	// (PartialUpdateHostTemplate.php:508-545, in Centreon's
+	// centreon/src/Core/HostTemplate/Application/UseCase/PartialUpdateHostTemplate,
+	// branch dev-25.10.x at 9bf32708cf). A pointer to an empty or nil slice
+	// removes every visible category; nil leaves them untouched.
+	Categories *[]int `json:"categories,omitempty"`
+	// Templates replaces all parent templates with this ordered list: Centreon
+	// deletes the current parents and adds each ID with its position as the
+	// order, ignoring a repeated ID (PartialUpdateHostTemplate.php:554-581,
+	// same file and commit as Categories). A pointer to an empty or nil slice
+	// removes every parent; nil leaves them untouched.
+	Templates *[]int `json:"templates,omitempty"`
 	// Macros replaces the full set of macros defined directly on the template.
 	// The rules are those of UpdateHostRequest.Macros: Centreon runs the same
 	// MacroDifference computation (PartialUpdateHostTemplate.php:439-446
@@ -218,6 +257,8 @@ func (s *HostTemplateService) Get(ctx context.Context, id int) (*HostTemplateDet
 }
 
 // Create creates a new host template and returns its ID.
+//
+//nolint:gocritic // hugeParam: the exported signature takes the request by value; a pointer would break existing callers.
 func (s *HostTemplateService) Create(ctx context.Context, req CreateHostTemplateRequest) (int, error) {
 	var result struct {
 		ID int `json:"id"`
@@ -229,10 +270,15 @@ func (s *HostTemplateService) Create(ctx context.Context, req CreateHostTemplate
 }
 
 // Update updates an existing host template using PATCH.
-// Macros set to a pointer to a nil slice is sent as an empty array, because
-// Centreon rejects null for it with HTTP 400; it clears the direct macros like
-// a pointer to an empty slice.
+// A slice field set to a pointer to a nil slice is sent as an empty array,
+// because Centreon rejects null for these fields with HTTP 400; it clears the
+// field like a pointer to an empty slice. The caller's request is not modified.
+//
+//nolint:gocritic // hugeParam: the exported signature takes the request by value; a pointer would break existing callers.
 func (s *HostTemplateService) Update(ctx context.Context, id int, req UpdateHostTemplateRequest) error {
+	req.CheckCommandArgs = ptrNilToEmpty(req.CheckCommandArgs)
+	req.Categories = ptrNilToEmpty(req.Categories)
+	req.Templates = ptrNilToEmpty(req.Templates)
 	req.Macros = ptrNilToEmpty(req.Macros)
 	return s.client.patch(ctx, fmt.Sprintf("/configuration/hosts/templates/%d", id), req)
 }

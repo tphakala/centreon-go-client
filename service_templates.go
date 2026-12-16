@@ -158,11 +158,29 @@ type ServiceTemplateDetail struct {
 }
 
 // CreateServiceTemplateRequest is the request body for creating a service template.
+//
+// Centreon requires both Name and Alias (required: [name, alias] in
+// AddServiceTemplateOnPremSchema.json:6-9, branch dev-25.10.x at 9bf32708cf,
+// under Centreon's centreon/src/Core/ServiceTemplate/Infrastructure/API/AddServiceTemplate).
+// An empty Alias is omitted from the body, and Centreon then answers HTTP 400.
 type CreateServiceTemplateRequest struct {
-	Name           string  `json:"name"`
-	Alias          string  `json:"alias,omitzero"`
-	CheckCommandID int     `json:"check_command_id,omitzero"`
-	Macros         []Macro `json:"macros,omitzero"`
+	Name           string `json:"name"`
+	Alias          string `json:"alias,omitzero"`
+	CheckCommandID int    `json:"check_command_id,omitzero"`
+	// CheckCommandArgs are the check command arguments, in $ARG1$ order.
+	CheckCommandArgs []string `json:"check_command_args,omitzero"`
+	// ServiceTemplateID is the parent service template; 0 means none.
+	ServiceTemplateID int `json:"service_template_id,omitzero"`
+	// HostTemplates are the host templates this service template is attached
+	// to. Centreon does not drop a repeated ID here (NewServiceTemplateFactory.php:97
+	// passes the list through and linkHostTemplates inserts each ID,
+	// DbWriteServiceTemplateRepository.php:702-723, under Centreon's
+	// centreon/src/Core/ServiceTemplate, branch dev-25.10.x at 9bf32708cf), and
+	// whether a repeat fails is NOT MEASURED, so send each ID once.
+	HostTemplates []int `json:"host_templates,omitzero"`
+	// ServiceCategories are the service category IDs.
+	ServiceCategories []int   `json:"service_categories,omitzero"`
+	Macros            []Macro `json:"macros,omitzero"`
 }
 
 // UpdateServiceTemplateRequest is the request body for updating a service template (PATCH).
@@ -174,7 +192,36 @@ type UpdateServiceTemplateRequest struct {
 	MaxCheckAttempts    *int    `json:"max_check_attempts,omitempty"`
 	NormalCheckInterval *int    `json:"normal_check_interval,omitempty"`
 	RetryCheckInterval  *int    `json:"retry_check_interval,omitempty"`
-	IsLocked            *bool   `json:"is_locked,omitempty"`
+	// IsLocked is not accepted by Centreon's PATCH schema.
+	//
+	// Deprecated: PartialUpdateServiceTemplateOnPremSchema.json:5 sets
+	// additionalProperties to false and lists no is_locked property (branch
+	// dev-25.10.x at 9bf32708cf, under Centreon's
+	// centreon/src/Core/ServiceTemplate/Infrastructure/API/PartialUpdateServiceTemplate),
+	// so a request that sets it fails schema validation. Kept for compatibility.
+	IsLocked *bool `json:"is_locked,omitempty"`
+	// CheckCommandArgs replaces the check command arguments. A pointer to an
+	// empty or nil slice clears them; nil leaves them untouched.
+	CheckCommandArgs *[]string `json:"check_command_args,omitempty"`
+	// ServiceTemplateID replaces the parent service template. Centreon accepts
+	// null to remove the parent (PartialUpdateServiceTemplateOnPremSchema.json:19-24,
+	// same directory and commit as IsLocked), but this field cannot send null:
+	// nil omits the key.
+	ServiceTemplateID *int `json:"service_template_id,omitempty"`
+	// HostTemplates replaces the host templates this service template is
+	// attached to: Centreon unlinks the current ones, then links the list
+	// (PartialUpdateServiceTemplate.php:158-176, in Centreon's
+	// centreon/src/Core/ServiceTemplate/Application/UseCase/PartialUpdateServiceTemplate,
+	// branch dev-25.10.x at 9bf32708cf). A pointer to an empty or nil slice
+	// detaches all of them; nil leaves them untouched.
+	HostTemplates *[]int `json:"host_templates,omitempty"`
+	// ServiceCategories replaces the service categories. For a non-admin user
+	// Centreon compares the new list with the categories that user can see, so
+	// categories the user cannot see are neither listed nor removed
+	// (PartialUpdateServiceTemplate.php:183-220, same file and commit as
+	// HostTemplates). A pointer to an empty or nil slice removes every visible
+	// category; nil leaves them untouched.
+	ServiceCategories *[]int `json:"service_categories,omitempty"`
 	// Macros replaces the full set of macros defined directly on the template.
 	// The rules are those of UpdateHostRequest.Macros: Centreon runs the same
 	// MacroDifference computation (PartialUpdateServiceTemplate.php:336-344
@@ -227,6 +274,8 @@ func (s *ServiceTemplateService) Get(ctx context.Context, id int) (*ServiceTempl
 }
 
 // Create creates a new service template and returns its ID.
+//
+//nolint:gocritic // hugeParam: the exported signature takes the request by value; a pointer would break existing callers.
 func (s *ServiceTemplateService) Create(ctx context.Context, req CreateServiceTemplateRequest) (int, error) {
 	var result struct {
 		ID int `json:"id"`
@@ -238,10 +287,15 @@ func (s *ServiceTemplateService) Create(ctx context.Context, req CreateServiceTe
 }
 
 // Update updates an existing service template using PATCH.
-// Macros set to a pointer to a nil slice is sent as an empty array, because
-// Centreon rejects null for it with HTTP 400; it clears the direct macros like
-// a pointer to an empty slice.
+// A slice field set to a pointer to a nil slice is sent as an empty array,
+// because Centreon rejects null for these fields with HTTP 400; it clears the
+// field like a pointer to an empty slice. The caller's request is not modified.
+//
+//nolint:gocritic // hugeParam: the exported signature takes the request by value; a pointer would break existing callers.
 func (s *ServiceTemplateService) Update(ctx context.Context, id int, req UpdateServiceTemplateRequest) error {
+	req.CheckCommandArgs = ptrNilToEmpty(req.CheckCommandArgs)
+	req.HostTemplates = ptrNilToEmpty(req.HostTemplates)
+	req.ServiceCategories = ptrNilToEmpty(req.ServiceCategories)
 	req.Macros = ptrNilToEmpty(req.Macros)
 	return s.client.patch(ctx, fmt.Sprintf("/configuration/services/templates/%d", id), req)
 }
