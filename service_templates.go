@@ -172,11 +172,11 @@ type CreateServiceTemplateRequest struct {
 	// ServiceTemplateID is the parent service template; 0 means none.
 	ServiceTemplateID int `json:"service_template_id,omitzero"`
 	// HostTemplates are the host templates this service template is attached
-	// to. Centreon does not drop a repeated ID on this path (the update use case
-	// links the list as sent, PartialUpdateServiceTemplate.php:158-176, in
-	// Centreon's centreon/src/Core/ServiceTemplate/Application/UseCase/PartialUpdateServiceTemplate,
-	// branch dev-25.10.x at 9bf32708cf), and whether a repeat fails is NOT
-	// MEASURED, so send each ID once.
+	// to. Centreon does not drop a repeated ID here (NewServiceTemplateFactory.php:97
+	// passes the list through and linkHostTemplates inserts each ID,
+	// DbWriteServiceTemplateRepository.php:702-723, under Centreon's
+	// centreon/src/Core/ServiceTemplate, branch dev-25.10.x at 9bf32708cf), and
+	// whether a repeat fails is NOT MEASURED, so send each ID once.
 	HostTemplates []int `json:"host_templates,omitzero"`
 	// ServiceCategories are the service category IDs.
 	ServiceCategories []int   `json:"service_categories,omitzero"`
