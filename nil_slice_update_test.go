@@ -53,17 +53,27 @@ func TestUpdateNilSlicePointersSendEmptyArrays(t *testing.T) {
 		{
 			name: "HostTemplates.Update",
 			path: "/centreon/api/latest/configuration/hosts/templates/1",
-			keys: []string{"macros"},
+			keys: []string{"check_command_args", "categories", "templates", "macros"},
 			call: func(ctx context.Context, c *Client) error {
-				return c.HostTemplates.Update(ctx, 1, UpdateHostTemplateRequest{Macros: &nilMacros})
+				return c.HostTemplates.Update(ctx, 1, UpdateHostTemplateRequest{
+					CheckCommandArgs: &nilStrings,
+					Categories:       &nilInts,
+					Templates:        &nilInts,
+					Macros:           &nilMacros,
+				})
 			},
 		},
 		{
 			name: "ServiceTemplates.Update",
 			path: "/centreon/api/latest/configuration/services/templates/1",
-			keys: []string{"macros"},
+			keys: []string{"check_command_args", "host_templates", "service_categories", "macros"},
 			call: func(ctx context.Context, c *Client) error {
-				return c.ServiceTemplates.Update(ctx, 1, UpdateServiceTemplateRequest{Macros: &nilMacros})
+				return c.ServiceTemplates.Update(ctx, 1, UpdateServiceTemplateRequest{
+					CheckCommandArgs:  &nilStrings,
+					HostTemplates:     &nilInts,
+					ServiceCategories: &nilInts,
+					Macros:            &nilMacros,
+				})
 			},
 		},
 	}

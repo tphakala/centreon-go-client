@@ -1620,6 +1620,103 @@ func checkTemplateMacroRoundTrip(t *testing.T, get func() []Macro, update func([
 	}
 }
 
+// TestIntegration_TemplateLinks links templates through the create and update
+// requests: a host template gets a parent host template, then loses it; a
+// service template gets a parent service template and a host template, then
+// loses the host template. Get needs Centreon 25.10+.
+func TestIntegration_TemplateLinks(t *testing.T) {
+	client := newIntegrationClient(t)
+	v, err := client.Platform.Versions(t.Context())
+	if err != nil {
+		t.Fatalf("Platform.Versions: %v", err)
+	}
+	if !v.AtLeast(25, 10) {
+		t.Skipf("Centreon %s has no per-id template detail route (needs 25.10+)", v.Web.Version)
+	}
+	stamp := time.Now().UnixNano()
+
+	createHostTemplate := func(name string, parents []int) int {
+		t.Helper()
+		id, err := client.HostTemplates.Create(t.Context(), CreateHostTemplateRequest{
+			Name:      fmt.Sprintf("go-it-link-%s-%d", name, stamp),
+			Alias:     "GO IT template links",
+			Templates: parents,
+		})
+		if err != nil {
+			t.Fatalf("HostTemplates.Create(%s): %v", name, err)
+		}
+		t.Cleanup(func() {
+			if err := client.HostTemplates.Delete(context.Background(), id); err != nil {
+				t.Logf("cleanup: delete host template %d: %v", id, err)
+			}
+		})
+		return id
+	}
+	createServiceTemplate := func(name string, parent int, hostTemplates []int) int {
+		t.Helper()
+		id, err := client.ServiceTemplates.Create(t.Context(), CreateServiceTemplateRequest{
+			Name:              fmt.Sprintf("go-it-link-%s-%d", name, stamp),
+			Alias:             "GO IT template links",
+			ServiceTemplateID: parent,
+			HostTemplates:     hostTemplates,
+		})
+		if err != nil {
+			t.Fatalf("ServiceTemplates.Create(%s): %v", name, err)
+		}
+		t.Cleanup(func() {
+			if err := client.ServiceTemplates.Delete(context.Background(), id); err != nil {
+				t.Logf("cleanup: delete service template %d: %v", id, err)
+			}
+		})
+		return id
+	}
+
+	// Cleanups run last in first out, so children are deleted before parents.
+	parentHost := createHostTemplate("hp", nil)
+	childHost := createHostTemplate("hc", []int{parentHost})
+	parentService := createServiceTemplate("sp", 0, nil)
+	childService := createServiceTemplate("sc", parentService, []int{childHost})
+
+	hostDetail, err := client.HostTemplates.Get(t.Context(), childHost)
+	if err != nil {
+		t.Fatalf("HostTemplates.Get(%d): %v", childHost, err)
+	}
+	if len(hostDetail.Templates) != 1 || hostDetail.Templates[0].ID != parentHost {
+		t.Errorf("host template parents = %+v, want [%d]", hostDetail.Templates, parentHost)
+	}
+	if err := client.HostTemplates.Update(t.Context(), childHost, UpdateHostTemplateRequest{Templates: &[]int{}}); err != nil {
+		t.Fatalf("HostTemplates.Update(%d): %v", childHost, err)
+	}
+	hostDetail, err = client.HostTemplates.Get(t.Context(), childHost)
+	if err != nil {
+		t.Fatalf("HostTemplates.Get(%d) after update: %v", childHost, err)
+	}
+	if len(hostDetail.Templates) != 0 {
+		t.Errorf("host template parents after clearing = %+v, want none", hostDetail.Templates)
+	}
+
+	svcDetail, err := client.ServiceTemplates.Get(t.Context(), childService)
+	if err != nil {
+		t.Fatalf("ServiceTemplates.Get(%d): %v", childService, err)
+	}
+	if svcDetail.ServiceTemplateID == nil || *svcDetail.ServiceTemplateID != parentService {
+		t.Errorf("service template parent = %v, want %d", svcDetail.ServiceTemplateID, parentService)
+	}
+	if !slices.Equal(svcDetail.HostTemplates, []int{childHost}) {
+		t.Errorf("service template host templates = %v, want [%d]", svcDetail.HostTemplates, childHost)
+	}
+	if err := client.ServiceTemplates.Update(t.Context(), childService, UpdateServiceTemplateRequest{HostTemplates: &[]int{}}); err != nil {
+		t.Fatalf("ServiceTemplates.Update(%d): %v", childService, err)
+	}
+	svcDetail, err = client.ServiceTemplates.Get(t.Context(), childService)
+	if err != nil {
+		t.Fatalf("ServiceTemplates.Get(%d) after update: %v", childService, err)
+	}
+	if len(svcDetail.HostTemplates) != 0 {
+		t.Errorf("service template host templates after clearing = %v, want none", svcDetail.HostTemplates)
+	}
+}
+
 func TestIntegration_ListConnectors(t *testing.T) {
 	client := newIntegrationClient(t)
 
