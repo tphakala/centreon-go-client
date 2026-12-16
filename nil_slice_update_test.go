@@ -134,3 +134,16 @@ func TestUpdateDoesNotModifyCallerRequest(t *testing.T) {
 		t.Error("Services.Update modified the caller's request")
 	}
 }
+
+// TestUpdateTemplateRequestsStayComparable keeps the template update requests
+// comparable with ==: callers compare a request against its zero value to
+// detect "no changes". Adding a slice, map or func field to either type turns
+// the comparisons below into a compile error; use a pointer to the slice
+// instead.
+func TestUpdateTemplateRequestsStayComparable(t *testing.T) {
+	var host UpdateHostTemplateRequest
+	var svc UpdateServiceTemplateRequest
+	if host != (UpdateHostTemplateRequest{}) || svc != (UpdateServiceTemplateRequest{}) {
+		t.Error("a zero request differs from the zero value")
+	}
+}
