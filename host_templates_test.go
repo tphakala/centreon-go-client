@@ -607,3 +607,72 @@ func TestHostTemplateService_Update_TemplateLinks(t *testing.T) {
 		})
 	}
 }
+
+func TestHostTemplateService_CommentOnTheWire(t *testing.T) {
+	note := "note"
+	tests := []struct {
+		name   string
+		method string
+		path   string
+		call   func(c *Client) error
+		// want is the raw "comment" value in the request body; empty means
+		// the key must be absent.
+		want string
+	}{
+		{
+			name: "create sends comment", method: http.MethodPost, path: "/configuration/hosts/templates",
+			call: func(c *Client) error {
+				_, err := c.HostTemplates.Create(t.Context(), CreateHostTemplateRequest{Name: "tpl", Alias: "tpl", Comment: note})
+				return err
+			},
+			want: `"note"`,
+		},
+		{
+			name: "create without comment omits the key", method: http.MethodPost, path: "/configuration/hosts/templates",
+			call: func(c *Client) error {
+				_, err := c.HostTemplates.Create(t.Context(), CreateHostTemplateRequest{Name: "tpl", Alias: "tpl"})
+				return err
+			},
+		},
+		{
+			name: "update sends comment", method: http.MethodPatch, path: "/configuration/hosts/templates/10",
+			call: func(c *Client) error {
+				return c.HostTemplates.Update(t.Context(), 10, UpdateHostTemplateRequest{Comment: &note})
+			},
+			want: `"note"`,
+		},
+		{
+			name: "update with nil comment omits the key", method: http.MethodPatch, path: "/configuration/hosts/templates/10",
+			call: func(c *Client) error {
+				return c.HostTemplates.Update(t.Context(), 10, UpdateHostTemplateRequest{Alias: new("renamed")})
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mux, c := newTestMux(t)
+			mux.HandleFunc(tt.method+" /centreon/api/latest"+tt.path, func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]json.RawMessage
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Errorf("decode body: %v", err)
+				}
+				got, ok := body["comment"]
+				switch {
+				case tt.want == "" && ok:
+					t.Errorf("unexpected comment key in %s body: %s", tt.method, got)
+				case tt.want != "" && string(got) != tt.want:
+					t.Errorf("comment = %s, want %s", got, tt.want)
+				}
+				if tt.method == http.MethodPost {
+					writeJSON(w, http.StatusCreated, map[string]int{"id": 10})
+					return
+				}
+				w.WriteHeader(http.StatusNoContent)
+			})
+
+			if err := tt.call(c); err != nil {
+				t.Fatalf("call: %v", err)
+			}
+		})
+	}
+}
