@@ -164,8 +164,12 @@ type ServiceTemplateDetail struct {
 // under Centreon's centreon/src/Core/ServiceTemplate/Infrastructure/API/AddServiceTemplate).
 // An empty Alias is omitted from the body, and Centreon then answers HTTP 400.
 type CreateServiceTemplateRequest struct {
-	Name           string `json:"name"`
-	Alias          string `json:"alias,omitzero"`
+	Name  string `json:"name"`
+	Alias string `json:"alias,omitzero"`
+	// Comment is sent only when non-empty. Centreon Cloud's service template schema
+	// (AddServiceTemplateSaasSchema.json) defines no comment and refuses unknown fields,
+	// so leave it empty there.
+	Comment        string `json:"comment,omitzero"`
 	CheckCommandID int    `json:"check_command_id,omitzero"`
 	// CheckCommandArgs are the check command arguments, in $ARG1$ order.
 	CheckCommandArgs []string `json:"check_command_args,omitzero"`
@@ -185,8 +189,12 @@ type CreateServiceTemplateRequest struct {
 
 // UpdateServiceTemplateRequest is the request body for updating a service template (PATCH).
 type UpdateServiceTemplateRequest struct {
-	Name                *string `json:"name,omitempty"`
-	Alias               *string `json:"alias,omitempty"`
+	Name  *string `json:"name,omitempty"`
+	Alias *string `json:"alias,omitempty"`
+	// Comment replaces the template comment; nil leaves it untouched and a pointer
+	// to "" sends an empty comment. Centreon Cloud's PartialUpdateServiceTemplateSaasSchema.json
+	// defines no comment and refuses unknown fields, so leave it nil there.
+	Comment             *string `json:"comment,omitempty"`
 	CheckCommandID      *int    `json:"check_command_id,omitempty"`
 	CheckTimeperiodID   *int    `json:"check_timeperiod_id,omitempty"`
 	MaxCheckAttempts    *int    `json:"max_check_attempts,omitempty"`

@@ -153,6 +153,14 @@ type CreateServiceRequest struct {
 	Name   string `json:"name"`
 
 	// Optional basic
+
+	// Alias is not accepted by Centreon.
+	//
+	// Deprecated: Centreon's service create schemas (AddServiceOnPremSchema.json and
+	// AddServiceSaasSchema.json, under centreon/src/Core/Service/Infrastructure/API/AddService,
+	// branch dev-25.10.x) define no alias property and set additionalProperties to
+	// false, so a request that sets Alias fails validation with HTTP 400. An empty
+	// Alias is omitted from the body. Kept for compatibility.
 	Alias       string `json:"alias,omitzero"`
 	Comment     string `json:"comment,omitzero"`
 	GeoCoords   string `json:"geo_coords,omitzero"`
@@ -213,7 +221,15 @@ type CreateServiceRequest struct {
 
 // UpdateServiceRequest is the request body for updating a service (PATCH).
 type UpdateServiceRequest struct {
-	Name                              *string   `json:"name,omitempty"`
+	Name *string `json:"name,omitempty"`
+	// Alias is not accepted by Centreon.
+	//
+	// Deprecated: Centreon's service PATCH schemas (PartialUpdateServiceOnPremSchema.json
+	// and PartialUpdateServiceSaasSchema.json, under
+	// centreon/src/Core/Service/Infrastructure/API/PartialUpdateService, branch
+	// dev-25.10.x) define no alias property and set additionalProperties to false,
+	// so a request that sets Alias fails validation with HTTP 400. A nil Alias is
+	// omitted from the body. Kept for compatibility.
 	Alias                             *string   `json:"alias,omitempty"`
 	Comment                           *string   `json:"comment,omitempty"`
 	IsActivated                       *bool     `json:"is_activated,omitempty"`

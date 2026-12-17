@@ -54,6 +54,10 @@ err := client.HostGroups.Update(ctx, groupID, centreon.UpdateHostGroupRequest{
 
 On host templates, `Templates` is the ordered list of parent templates. On service templates, `HostTemplates` is the list of host templates the service template is attached to. In an update request both replace the whole list: a pointer to an empty or nil slice clears it, and a nil pointer leaves it alone. Parent order is kept as you give it, and Centreon ignores a repeated parent ID on host templates. `Categories` (and `ServiceCategories` on service templates) are replaced within the categories the calling user can see, so categories the user cannot see are kept. The parent ID of a service template (`ServiceTemplateID`) can be set to another template but cannot be sent as null to remove it.
 
+### Comments and aliases
+
+Host and service template requests take `Comment`. Centreon Cloud's template schemas do not define it and refuse a request that sends it, so leave it unset on Cloud. Services have no alias in Centreon's schemas: `CreateServiceRequest.Alias` and `UpdateServiceRequest.Alias` are deprecated, and setting either fails with HTTP 400.
+
 ## Applying changes
 
 Configuration changes take effect once the poller reloads:
