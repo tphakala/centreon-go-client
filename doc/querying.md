@@ -15,7 +15,7 @@ for host, err := range client.Hosts.All(ctx) {
 }
 ```
 
-`All` asks for the next page until a page comes back empty, the rows received reach a positive `Meta.Total`, or, on Centreon 26.10, the response links no next page. It never infers the last page from the page size, so a server that serves fewer or more rows per page than `WithLimit` asks for does not make it skip or repeat rows. Without a positive total it asks for one page past the last and stops at the empty one. If a page holds exactly the rows of the page before it, `All` yields an error wrapping `centreon.ErrRepeatedPage` instead of those rows and stops; the rows yielded until then may not be the whole collection.
+`All` asks for the next page until a page comes back empty, the rows received reach a positive `Meta.Total`, or, on Centreon 26.10, the response links no next page. It never infers the last page from the page size, so the number of rows a server serves per page does not change when it stops. With no positive total, and no 26.10 view saying there is no next page, it asks for one page past the last and stops at the empty one. If a page holds exactly the rows of the page before it, `All` yields an error wrapping `centreon.ErrRepeatedPage` instead of those rows and stops; the rows yielded until then may not be the whole collection.
 
 `List` returns one page:
 
