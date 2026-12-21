@@ -984,6 +984,19 @@ func TestCommandService_Update(t *testing.T) {
 			},
 		},
 		{
+			name:     "missing command while removing the connector",
+			req:      &UpdateCommandRequest{ConnectorID: new(0)},
+			wantBody: map[string]any{"connector": nil},
+			status:   http.StatusNotFound, response: map[string]any{"code": 0, "message": "Resource not found."},
+			check: func(t *testing.T, _ *Command, err error) {
+				t.Helper()
+				// No connector IRI was sent, so a 404 can only be the command.
+				if _, ok := errors.AsType[*NotFoundError](err); !ok {
+					t.Fatalf("Update error = %v, want *NotFoundError", err)
+				}
+			},
+		},
+		{
 			name:     "missing connector stays an APIError",
 			req:      &UpdateCommandRequest{ConnectorID: new(999)},
 			wantBody: map[string]any{"connector": "/api/configuration/connectors/999"},
@@ -1192,9 +1205,10 @@ func TestCommandService_WriteRoutesNeedCentreon2610(t *testing.T) {
 	}
 }
 
-func TestCommandService_WriteRoutesRecheckVersion(t *testing.T) {
-	// The server is upgraded from 25.10 to 26.10 after the client cached 25.10.
-	mux, c := newTestMux(t)
+// serveUpgradedAfterFirstProbe registers GET /platform/versions answering
+// Centreon 25.10 to the first request and 26.10 to every later one, as a server
+// upgraded under a running client does, and returns the request counter.
+func serveUpgradedAfterFirstProbe(mux *http.ServeMux) *atomic.Int32 {
 	var probes atomic.Int32
 	mux.HandleFunc("GET /centreon/api/latest/platform/versions", func(w http.ResponseWriter, _ *http.Request) {
 		major := "25"
@@ -1206,6 +1220,13 @@ func TestCommandService_WriteRoutesRecheckVersion(t *testing.T) {
 			"modules": map[string]any{}, "widgets": map[string]any{},
 		})
 	})
+	return &probes
+}
+
+func TestCommandService_WriteRoutesRecheckVersion(t *testing.T) {
+	// The server is upgraded from 25.10 to 26.10 after the client cached 25.10.
+	mux, c := newTestMux(t)
+	serveUpgradedAfterFirstProbe(mux)
 	var patches atomic.Int32
 	mux.HandleFunc("PATCH /centreon/api/latest/configuration/commands/7", func(w http.ResponseWriter, _ *http.Request) {
 		patches.Add(1)
@@ -1221,4 +1242,36 @@ func TestCommandService_WriteRoutesRecheckVersion(t *testing.T) {
 	if got := patches.Load(); got != 1 {
 		t.Errorf("PATCH requests = %d, want 1", got)
 	}
+}
+
+func TestCommandService_CreateWithCommentRechecksVersion(t *testing.T) {
+	// A comment needs 26.10. The cache says 25.10 and the server is now 26.10,
+	// so Create must probe again and send the 26.10 body, not refuse or send the
+	// 25.10 body.
+	mux, c := newTestMux(t)
+	probes := serveUpgradedAfterFirstProbe(mux)
+	wantBody := map[string]any{"name": "go-check", "type": "Check", "command_line": "/check", "is_shell_enabled": false, "comment": "c"}
+	var posts atomic.Int32
+	mux.HandleFunc("POST /centreon/api/latest/configuration/commands", func(w http.ResponseWriter, r *http.Request) {
+		posts.Add(1)
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		if !reflect.DeepEqual(body, wantBody) {
+			t.Errorf("body = %v, want %v", body, wantBody)
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{"id": 50, "name": "go-check", "type": "Check", "command_line": "/check", "comment": "c"})
+	})
+	if _, err := c.Platform.Versions(t.Context()); err != nil {
+		t.Fatalf("Versions: %v", err)
+	}
+
+	cmd, err := c.Commands.Create(t.Context(), CreateCommandRequest{Name: "go-check", Type: CommandTypeCheck, CommandLine: "/check", Comment: "c"})
+	if err != nil {
+		t.Fatalf("Create after the upgrade: %v", err)
+	}
+	wantInt(t, "ID", cmd.ID, 50)
+	wantInt(t, "POST requests", int(posts.Load()), 1)
+	wantInt(t, "version probes", int(probes.Load()), 2)
 }
