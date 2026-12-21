@@ -424,9 +424,9 @@ func (s *CommandService) Update(ctx context.Context, id int, req *UpdateCommandR
 
 // Delete removes command id. It needs Centreon 26.10 or later; on an older
 // server it returns an error wrapping ErrRequiresNewerCentreon before any
-// request to the commands routes. A missing command is a *NotFoundError. Centreon 26.10 refuses (HTTP
-// 400) a command that comes from a monitoring connector
-// (IsFromMonitoringConnector); that case is NOT MEASURED live.
+// request to the commands routes. A missing command is a *NotFoundError.
+// Centreon 26.10 refuses (HTTP 400) a command that comes from a monitoring
+// connector (IsFromMonitoringConnector); that case is NOT MEASURED live.
 func (s *CommandService) Delete(ctx context.Context, id int) error {
 	used, err := s.client.requireAPIPlatform(ctx, "CommandService.Delete")
 	if err != nil {
