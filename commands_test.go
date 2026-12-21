@@ -184,6 +184,7 @@ type allPagingCase struct {
 	ignoresPage  bool // the server answers every request with pages[1]
 	wantIDs      []int
 	wantCalls    int
+	wantErrIs    error // the error All must end with, nil for none
 }
 
 func allPagingCases() []allPagingCase {
@@ -247,29 +248,29 @@ func allPagingCases() []allPagingCase {
 			wantIDs: []int{1, 2, 3}, wantCalls: 1,
 		},
 		{
-			name: "26.10 no view falls back to the total rule", major: "26", minor: "10",
+			name: "26.10 no view stops once the total is received", major: "26", minor: "10",
 			pages: map[int]map[string]any{
 				1: ldCollection(5, cmds(1, 2, 3)...),
 				2: ldCollection(5, cmds(4, 5)...),
-				3: ldCollection(5, cmds()...),
 			},
-			wantIDs: []int{1, 2, 3, 4, 5}, wantCalls: 3,
+			wantIDs: []int{1, 2, 3, 4, 5}, wantCalls: 2,
 		},
 		{
-			name: "26.10 server ignoring page stops once the total is received", major: "26", minor: "10",
+			name: "26.10 server ignoring page ends with ErrRepeatedPage", major: "26", minor: "10",
 			opts: []ListOption{WithLimit(2)}, wantLimit: "2", ignoresPage: true,
 			pages: map[int]map[string]any{
 				1: withView(ldCollection(5, cmds(1, 2)...), ldView(commandsPath, 1, 50)),
 			},
-			wantIDs: []int{1, 2, 1, 2, 1, 2}, wantCalls: 3,
+			wantIDs: []int{1, 2}, wantCalls: 2, wantErrIs: ErrRepeatedPage,
 		},
 		{
-			name: "26.10 next linked without a total falls back to the page-size rule", major: "26", minor: "10",
-			opts: []ListOption{WithLimit(3)}, wantLimit: "3", ignoresPage: true,
+			name: "26.10 next linked without a total is followed past a short page", major: "26", minor: "10",
+			opts: []ListOption{WithLimit(3)}, wantLimit: "3",
 			pages: map[int]map[string]any{
-				1: withView(ldCollection(0, cmds(1, 2)...), ldView(commandsPath, 1, 50)),
+				1: withView(ldCollection(0, cmds(1, 2)...), ldView(commandsPath, 1, 2)),
+				2: withView(ldCollection(0, cmds(3)...), ldView(commandsPath, 2, 2)),
 			},
-			wantIDs: []int{1, 2}, wantCalls: 1,
+			wantIDs: []int{1, 2, 3}, wantCalls: 2,
 		},
 		{
 			name: "26.10 next still linked on the page that completes the total", major: "26", minor: "10",
@@ -332,6 +333,18 @@ func (tc *allPagingCase) handler(t *testing.T, calls *atomic.Int32) http.Handler
 	}
 }
 
+// drainCommandIDs collects the command IDs All yields and returns at the first error.
+func drainCommandIDs(ctx context.Context, c *Client, opts []ListOption) ([]int, error) {
+	var ids []int
+	for cmd, err := range c.Commands.All(ctx, opts...) {
+		if err != nil {
+			return ids, err
+		}
+		ids = append(ids, cmd.ID)
+	}
+	return ids, nil
+}
+
 func TestCommandService_All_Paging(t *testing.T) {
 	for _, tt := range allPagingCases() {
 		t.Run(tt.name, func(t *testing.T) {
@@ -342,12 +355,9 @@ func TestCommandService_All_Paging(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			var ids []int
-			for cmd, err := range c.Commands.All(ctx, tt.opts...) {
-				if err != nil {
-					t.Fatalf("All: %v", err)
-				}
-				ids = append(ids, cmd.ID)
+			ids, err := drainCommandIDs(ctx, c, tt.opts)
+			if !errors.Is(err, tt.wantErrIs) {
+				t.Fatalf("All error = %v, want %v", err, tt.wantErrIs)
 			}
 			if !slices.Equal(ids, tt.wantIDs) {
 				t.Errorf("ids = %v, want %v", ids, tt.wantIDs)

@@ -246,11 +246,9 @@ type CommandService struct {
 // and Lk (as a %...% pattern) on "name"; Eq and In on "type" (with CommandType
 // values); And of conditions with at most one Eq or In and one Lk per field;
 // sorting by "name" or "type"; and page and limit. On 26.10 Meta.Limit is the
-// WithLimit value when it is positive, and 0 otherwise. On 26.10, All keeps
-// asking for the next page while the response links one and fewer rows than
-// a positive Meta.Total have arrived, instead of computing the page count from
-// the WithLimit value. See "Commands and connectors on Centreon 26.10" in
-// doc/querying.md.
+// WithLimit value when it is positive, and 0 otherwise. On 26.10, All also
+// stops at a page whose response links no next page. See "Commands and
+// connectors on Centreon 26.10" in doc/querying.md.
 func (s *CommandService) List(ctx context.Context, opts ...ListOption) (*ListResponse[Command], error) {
 	return listCollection[Command](ctx, s.client, commandsBasePath, commandsCollection, opts)
 }

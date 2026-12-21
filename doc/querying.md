@@ -15,6 +15,8 @@ for host, err := range client.Hosts.All(ctx) {
 }
 ```
 
+`All` asks for the next page until a page comes back empty, the rows received reach a positive `Meta.Total`, or, on Centreon 26.10, the response links no next page. It never infers the last page from the page size, so a server that serves fewer or more rows per page than `WithLimit` asks for does not make it skip or repeat rows. Without a positive total it asks for one page past the last and stops at the empty one. If a page holds exactly the rows of the page before it, `All` yields an error wrapping `centreon.ErrRepeatedPage` instead of those rows and stops; the rows yielded until then may not be the whole collection.
+
 `List` returns one page:
 
 ```go
@@ -103,4 +105,4 @@ Combine filters with `And`, with at most one `Eq` or `In` per field (they share 
 
 `Lk` must be a pattern that starts and ends with `%`, such as `%ping%`. Centreon 26.10 wraps every value in `%` itself, while 25.10 uses the value as given, so a pattern without the wrapping would match different rows on the two versions. The `%` signs are real wildcards on both.
 
-The same calls work on Centreon 25.10 and earlier, where they are sent as a regular search. On 26.10, `Meta.Limit` is the value given to `WithLimit` when it is positive, and 0 otherwise. On 26.10, `All` keeps asking for the next page while the server's response links one and fewer rows than a positive total have arrived, instead of computing the page count from that value, so a server that serves fewer rows per page than `WithLimit` asks for does not end it early.
+The same calls work on Centreon 25.10 and earlier, where they are sent as a regular search. On 26.10, `Meta.Limit` is the value given to `WithLimit` when it is positive, and 0 otherwise. On 26.10, `All` also stops at a page whose response links no next page.

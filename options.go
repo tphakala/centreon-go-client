@@ -1,6 +1,7 @@
 package centreon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -163,41 +164,24 @@ const (
 	nextPageNone
 )
 
-// isLastPage determines whether the current page is the final one. received is
-// the number of rows returned so far, this page included. An empty page is
-// always the last, whatever meta.total or the next-page link say, so a server
-// that reports a large total or a next link with empty results cannot keep the
-// iterator paging. Then the response's own next-page link decides when it has
-// one: a view without a next link ends the iteration, and a view with one keeps
-// it going until received reaches meta.total, so a server that keeps linking
-// the same page still ends. A next link is followed only while meta.total is
-// positive; without a total, and without a view, the page size (userLimit,
-// then meta.limit, then the result count) is compared with meta.total, or with
-// the result count when there is no total.
-func isLastPage(page, userLimit int, meta Meta, resultCount, received int, next nextPage) bool {
-	if resultCount == 0 {
+// isLastPage reports whether the page just read ends the iteration. received
+// is the number of rows returned so far, this page included, and total is the
+// page's meta.total. An empty page ends it, whatever the total or the next-page
+// link say. A Centreon 26.10 view that links no next page ends it. Otherwise a
+// positive total ends it once received reaches it; each page's own total is
+// used, so rows added or deleted between requests move the end with them.
+// The page size is never consulted: a page with fewer or more rows than
+// WithLimit asked for neither ends the iteration nor keeps it going on its own.
+// Without a positive total the iteration goes on until an empty page, a view
+// without a next link, or a repeated page (see allPages).
+func isLastPage(total, resultCount, received int, next nextPage) bool {
+	if resultCount == 0 || next == nextPageNone {
 		return true
 	}
-	switch next {
-	case nextPageLinked:
-		if meta.Total > 0 {
-			return received >= meta.Total
-		}
-	case nextPageNone:
-		return true
-	case nextPageUnknown:
+	if total > 0 {
+		return received >= total
 	}
-	pageSize := userLimit
-	if pageSize <= 0 {
-		pageSize = meta.Limit
-	}
-	if pageSize <= 0 {
-		pageSize = resultCount
-	}
-	if meta.Total > 0 {
-		return page*pageSize >= meta.Total
-	}
-	return resultCount < pageSize
+	return false
 }
 
 // all returns an iterator that fetches all pages of a list endpoint.
@@ -213,7 +197,10 @@ func all[T any](
 }
 
 // allPages is the paging loop behind all. fetch returns one page and what that
-// response says about the next one.
+// response says about the next one. It yields an error wrapping ErrRepeatedPage
+// and stops, without yielding the page's rows, when a page holds exactly the
+// rows of the page before it; each page is encoded before its first row is
+// yielded.
 func allPages[T any](
 	ctx context.Context,
 	fetch func(context.Context, []ListOption) (*ListResponse[T], nextPage, error),
@@ -222,7 +209,7 @@ func allPages[T any](
 	return func(yield func(*T, error) bool) {
 		page := 1
 		received := 0
-		userLimit := applyOptions(opts).Limit
+		var last pageRepeatCheck
 
 		for {
 			pageOpts := make([]ListOption, 0, len(opts)+1)
@@ -235,6 +222,11 @@ func allPages[T any](
 				return
 			}
 
+			if last.repeats(resp.Result) {
+				yield(nil, fmt.Errorf("%w: page %d has the same rows as page %d", ErrRepeatedPage, page, page-1))
+				return
+			}
+
 			for i := range resp.Result {
 				if !yield(&resp.Result[i], nil) {
 					return
@@ -242,12 +234,30 @@ func allPages[T any](
 			}
 
 			received += len(resp.Result)
-			if isLastPage(page, userLimit, resp.Meta, len(resp.Result), received, next) {
+			if isLastPage(resp.Meta.Total, len(resp.Result), received, next) {
 				return
 			}
 			page++
 		}
 	}
+}
+
+// pageRepeatCheck holds the JSON encoding of the previous page's rows, so
+// allPages can tell when a page repeats the one before it.
+type pageRepeatCheck struct{ prev []byte }
+
+// repeats reports whether rows encode exactly like the previous page, then
+// remembers rows as the previous page. Rows that fail to encode are never
+// reported as a repeat, and the page after them is not compared.
+func (r *pageRepeatCheck) repeats(rows any) bool {
+	cur, err := json.Marshal(rows)
+	if err != nil {
+		r.prev = nil
+		return false
+	}
+	same := r.prev != nil && bytes.Equal(cur, r.prev)
+	r.prev = cur
+	return same
 }
 
 // getByID finds a single resource by ID using a filtered list lookup.

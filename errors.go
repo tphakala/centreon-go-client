@@ -70,6 +70,15 @@ var ErrUnsupportedListOption = errors.New("centreon: list option not supported b
 // needs and the version detected. Test for it with errors.Is.
 var ErrRequiresNewerCentreon = errors.New("centreon: operation needs a newer Centreon version")
 
+// ErrRepeatedPage is wrapped by the error an All iterator yields when a page
+// holds exactly the same rows as the page before it, compared by their JSON
+// encoding. A server that ignores the page parameter answers that way, and so
+// does a listing where a whole page of rows was inserted ahead of the read
+// position between two requests. The iterator yields this error instead of the
+// repeated rows and stops, so the rows already yielded may not be the whole
+// collection. Test for it with errors.Is.
+var ErrRepeatedPage = errors.New("centreon: list endpoint repeated the previous page")
+
 // NotFoundError indicates a resource was not found via filtered list lookup.
 type NotFoundError struct {
 	Resource string
