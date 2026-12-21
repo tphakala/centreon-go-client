@@ -47,7 +47,7 @@ Requires Go 1.27+ and [golangci-lint](https://golangci-lint.run/) v2.15+.
 - `List()` + `All()` on every service
 - `Get()` for direct GET endpoints, `GetByID()` for filtered list lookups. `Commands.Get` and `Connectors.Get` are version-aware instead: the per-id route on 26.10 and later, a filtered list lookup before that, and a `*NotFoundError` on both.
 - `Create()` returns `(int, error)`
-- `Update()` / `Delete()` return `error`
+- `Update()` / `Delete()` return `error`; `Commands.Create` and `Commands.Update` return the `*Command` instead
 - A write method that takes a pointer request returns a `centreon: nil <Type>` error for a nil request, before sending anything; add it to `TestNilRequestGuards`
 
 ## Running Tests

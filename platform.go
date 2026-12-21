@@ -175,6 +175,31 @@ func (c *Client) apiPlatformCollections(ctx context.Context) (used ComponentVers
 	return used, (&PlatformVersions{Web: used}).AtLeast(apiPlatformMajor, apiPlatformMinor), nil
 }
 
+// requireAPIPlatform returns the version to use for an operation that exists
+// only on Centreon 26.10 and later. A cached older version is dropped and probed
+// again once before refusing, so a Centreon upgraded under a long-running client
+// is not refused from a stale cache. The refusal wraps ErrRequiresNewerCentreon
+// and names what was refused.
+func (c *Client) requireAPIPlatform(ctx context.Context, what string) (ComponentVersion, error) {
+	used, modern, err := c.apiPlatformCollections(ctx)
+	if err != nil {
+		return ComponentVersion{}, err
+	}
+	if modern {
+		return used, nil
+	}
+	c.forgetServerVersion(used)
+	used, modern, err = c.apiPlatformCollections(ctx)
+	if err != nil {
+		return ComponentVersion{}, err
+	}
+	if !modern {
+		return ComponentVersion{}, fmt.Errorf("%w: %s needs Centreon %d.%d or later; the server runs %s",
+			ErrRequiresNewerCentreon, what, apiPlatformMajor, apiPlatformMinor, used.Version)
+	}
+	return used, nil
+}
+
 // forgetServerVersion drops the cached version, but only when it still equals
 // used. A request that decided on an old value and failed late therefore cannot
 // wipe a fresher one. The next call probes again, so a Centreon upgraded under a

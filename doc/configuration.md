@@ -17,7 +17,7 @@ Every resource below also has `List` and `All`.
 | `ServiceCategories` | `Get` | yes | PUT | yes |
 | `ServiceSeverities` | - | yes | PUT | yes |
 | `TimePeriods` | `Get` | yes | PUT | yes |
-| `Commands` | `Get` (all versions; more fields on 26.10+) | yes | - | - |
+| `Commands` | `Get` (all versions; more fields on 26.10+) | yes | PATCH (26.10+) | yes (26.10+) |
 | `AgentConfigurations` (25.10+) | `Get` | yes | PUT | yes |
 | `AdditionalConnectorConfigurations` (25.10+) | `Get` | yes | PUT | yes |
 | `Dashboards` (25.10+) | `Get` | yes | full replace | yes |
@@ -108,7 +108,11 @@ macros, err := client.Hosts.ResolveMacros(ctx, hostID)
 
 ### Commands
 
-`Create` returns the whole `*Command` instead of an ID. `Get` returns a missing command as a `*NotFoundError` on every version. On Centreon 26.10 and later it reads the per-id route, which adds `Macros`, `IsShell`, and `Connector` and `Comment` when they are set. Before 26.10 there is no per-id route, so `Get` filters the list and returns the list fields only. Changing and deleting a command is not available through the client.
+`Create` returns the whole `*Command` instead of an ID. `Get` returns a missing command as a `*NotFoundError` on every version. On Centreon 26.10 and later it reads the per-id route, which adds `Macros`, `IsShell`, and `Connector` and `Comment` when they are set. Before 26.10 there is no per-id route, so `Get` filters the list and returns the list fields only.
+
+`Update`, `Delete` and `Duplicate` need Centreon 26.10 or later. On an older server they return an error wrapping `ErrRequiresNewerCentreon` before any request to the commands routes, and so does `Create` with a non-empty `Comment`. Before refusing, the client requests the server version again, so a Centreon upgraded under a running client is not refused from a stale cache.
+
+`Create` takes `ConnectorID` (0 means none), which the client sends as `connector_id` on 25.10 and as a connector IRI on 26.10, and `Comment` (26.10 and later). A `ConnectorID` that names no connector is an `*APIError` (HTTP 404 on 26.10).
 
 #### Commands and connectors on 26.10
 
@@ -117,7 +121,8 @@ Centreon 26.10 changed the commands and connectors endpoints, and the client pic
 - `Type` is a `CommandType`. It decodes the integer that 25.10 sends and the name that 26.10 sends (`"Check"`). A name the client does not know decodes to `CommandTypeUnknown`.
 - A field one version does not send is a pointer, and nil means the server did not send it. `IsShell` is nil in a 26.10 list, and `IsLocked` is nil on 26.10. The 26.10 list adds `IsFromMonitoringConnector` and the `Used*Count` fields.
 - A 26.10 connector has no `Commands` list.
-- 26.10 has `PATCH` and `DELETE` routes for commands that the client does not wrap yet.
+- `Update` sends a JSON merge patch and returns the stored command. A nil field of `UpdateCommandRequest` is left unchanged, a pointer to `""` clears `Comment`, and a pointer to 0 removes the connector. The server trims a name and turns inner whitespace into `_`, and refuses a different command type, so there is no `Type` field. A 404 is a `*NotFoundError`, except when the request sets a connector: then it stays an `*APIError`, because the connector may be the missing object.
+- `Duplicate` returns one `CommandDuplicateResult` per entry the server answers with, plus a `*CommandDuplicateError` when any entry failed, so a nil error means every command was copied. The server names the copies, and the results do not say which source each came from.
 
 26.10 accepts fewer list filters than the search syntax offers. See [Commands and connectors on Centreon 26.10](querying.md#commands-and-connectors-on-centreon-2610).
 

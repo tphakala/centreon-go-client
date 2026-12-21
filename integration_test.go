@@ -549,8 +549,9 @@ func defaultMonitoringServerID(t *testing.T, client *Client) int {
 
 // serviceCreatePrereq returns either a check command ID or a service template
 // ID for creating a service (exactly one is non-zero). A service requires one
-// of the two, and the client cannot create a check command, so the test is
-// skipped when the instance has neither.
+// of the two, and this helper does not create fixtures it could not remove on
+// Centreon 25.10 (no command delete route), so the test is skipped when the
+// instance has neither.
 func serviceCreatePrereq(t *testing.T, client *Client) (checkCommandID, serviceTemplateID int) {
 	t.Helper()
 	cmds, err := client.Commands.List(t.Context(), WithLimit(200))
@@ -1063,8 +1064,9 @@ func TestIntegration_OperationsNilResourcesAccepted(t *testing.T) {
 
 // --- Configuration CRUD lifecycle for #57 (commands) and #58 (service
 // categories / groups). Categories and groups have a delete route, so they
-// round-trip Create -> Get -> Update -> Get and clean up. Commands have no
-// per-id route on 25.10 (no delete), so that test is reuse-safe instead. ---
+// round-trip Create -> Get -> Update -> Get and clean up. Commands have a delete
+// route on 26.10 only: the command test there deletes what it creates, and on
+// 25.10 it reuses a stable name instead. ---
 
 func TestIntegration_ServiceCategoryLifecycle(t *testing.T) {
 	client := newIntegrationClient(t)
@@ -1164,12 +1166,18 @@ const (
 
 func TestIntegration_CommandCreate(t *testing.T) {
 	client := newIntegrationClient(t)
+	connectorID := firstITConnectorID(t, client)
 
-	// The client has no command Delete (25.10 has no delete route), so this test
-	// reuses a stable name rather than creating a fresh object every run.
+	if isAPIPlatformServer(t, client) {
+		testITCommandCreate2610(t, client, connectorID)
+		return
+	}
+
+	// Centreon 25.10 has no command delete route, so this test reuses a stable
+	// name rather than creating a fresh object every run.
 	id := existingITCommandID(t, client)
 	if id == 0 {
-		id = createITCommand(t, client)
+		id = createITCommand(t, client, connectorID)
 	}
 
 	// Both the reuse path and the create path end with Get, so Get is exercised
@@ -1186,6 +1194,76 @@ func TestIntegration_CommandCreate(t *testing.T) {
 	}
 	if got.CommandLine != itCommandLine {
 		t.Errorf("Get CommandLine = %q, want %q", got.CommandLine, itCommandLine)
+	}
+
+	// A comment is a 26.10 field: the refusal sends no create request, so it
+	// leaves no state.
+	_, err = client.Commands.Create(t.Context(), CreateCommandRequest{
+		Name: itCommandName + "-comment", Type: itCommandType, CommandLine: itCommandLine, Comment: "x",
+	})
+	if !errors.Is(err, ErrRequiresNewerCentreon) {
+		t.Errorf("Create with Comment error = %v, want it to wrap ErrRequiresNewerCentreon", err)
+	}
+}
+
+// firstITConnectorID returns the ID of the first connector the server lists, or
+// 0 when there is none.
+func firstITConnectorID(t *testing.T, client *Client) int {
+	t.Helper()
+	conns, err := client.Connectors.List(t.Context(), WithLimit(1))
+	if err != nil {
+		t.Fatalf("Connectors.List: %v", err)
+	}
+	if len(conns.Result) == 0 {
+		t.Log("the server has no connector; the connector fields are not exercised")
+		return 0
+	}
+	return conns.Result[0].ID
+}
+
+// deleteITCommand deletes a command a test created. It uses a context that
+// survives the end of the test, because t.Context() is cancelled before
+// cleanups run, and ignores a command that is already gone.
+func deleteITCommand(t *testing.T, client *Client, id int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 30*time.Second)
+	defer cancel()
+	if err := client.Commands.Delete(ctx, id); err != nil {
+		if _, gone := errors.AsType[*NotFoundError](err); !gone {
+			t.Errorf("cleanup: Commands.Delete(%d): %v", id, err)
+		}
+	}
+}
+
+// testITCommandCreate2610 creates a uniquely named command with a connector and
+// a comment, reads it back, and deletes it. The ConnectorID here is the live
+// check that the connector IRI the client builds is accepted on POST.
+func testITCommandCreate2610(t *testing.T, client *Client, connectorID int) {
+	t.Helper()
+	const comment = "go-it comment"
+	name := fmt.Sprintf("%s-%d", itCommandName, time.Now().UnixNano())
+	cmd, err := client.Commands.Create(t.Context(), CreateCommandRequest{
+		Name: name, Type: itCommandType, CommandLine: itCommandLine, ConnectorID: connectorID, Comment: comment,
+	})
+	if err != nil {
+		t.Fatalf("Commands.Create: %v", err)
+	}
+	t.Cleanup(func() { deleteITCommand(t, client, cmd.ID) })
+
+	got, err := client.Commands.Get(t.Context(), cmd.ID)
+	if err != nil {
+		t.Fatalf("Commands.Get(%d): %v", cmd.ID, err)
+	}
+	for what, c := range map[string]*Command{"Create": cmd, "Get": got} {
+		if c.Name != name || c.Type != itCommandType || c.CommandLine != itCommandLine {
+			t.Errorf("%s returned %q type %v line %q", what, c.Name, c.Type, c.CommandLine)
+		}
+		if c.Comment == nil || *c.Comment != comment {
+			t.Errorf("%s Comment = %v, want %q", what, c.Comment, comment)
+		}
+		if connectorID != 0 && (c.Connector == nil || c.Connector.ID != connectorID) {
+			t.Errorf("%s Connector = %+v, want ID %d", what, c.Connector, connectorID)
+		}
 	}
 }
 
@@ -1205,9 +1283,9 @@ func existingITCommandID(t *testing.T, client *Client) int {
 		// The reserved test name is already taken (a prior run created it).
 		// Reuse it only when it matches the fixture; otherwise a wrong command
 		// would let this test pass without ever exercising Create, and it can
-		// neither be recreated (duplicate name) nor deleted by this client.
+		// neither be recreated (duplicate name) nor deleted (no delete route on 25.10).
 		if c.Type != itCommandType || c.CommandLine != itCommandLine {
-			t.Fatalf("command %q exists but does not match the fixture (type=%v, command_line=%q); cannot reuse, recreate, or delete it",
+			t.Fatalf("command %q exists but does not match the fixture (type=%v, command_line=%q); cannot reuse, recreate, or delete it on 25.10",
 				itCommandName, c.Type, c.CommandLine)
 		}
 		t.Logf("command %q already exists (id %d, type %v); reusing", itCommandName, c.ID, c.Type)
@@ -1217,13 +1295,15 @@ func existingITCommandID(t *testing.T, client *Client) int {
 }
 
 // createITCommand creates the reserved test command, checks the Create result
-// and a List readback, and returns the new ID.
-func createITCommand(t *testing.T, client *Client) int {
+// and a List readback, and returns the new ID. A non-zero connectorID is the
+// live check of the connector_id key on 25.10.
+func createITCommand(t *testing.T, client *Client, connectorID int) int {
 	t.Helper()
 	cmd, err := client.Commands.Create(t.Context(), CreateCommandRequest{
 		Name:        itCommandName,
 		Type:        itCommandType,
 		CommandLine: itCommandLine,
+		ConnectorID: connectorID,
 	})
 	if err != nil {
 		t.Fatalf("Commands.Create: %v", err)
@@ -1235,6 +1315,9 @@ func createITCommand(t *testing.T, client *Client) int {
 		t.Errorf("Create returned %q type %v line %q, want %q type %v line %q",
 			cmd.Name, cmd.Type, cmd.CommandLine, itCommandName, itCommandType, itCommandLine)
 	}
+	if connectorID != 0 && (cmd.Connector == nil || cmd.Connector.ID != connectorID) {
+		t.Errorf("Create returned Connector %+v, want ID %d", cmd.Connector, connectorID)
+	}
 
 	back, err := client.Commands.List(t.Context(), WithSearch(Eq("name", itCommandName)))
 	if err != nil {
@@ -1244,6 +1327,127 @@ func createITCommand(t *testing.T, client *Client) int {
 		t.Errorf("created command %q (type %v) not found on readback", itCommandName, itCommandType)
 	}
 	return cmd.ID
+}
+
+// TestIntegration_CommandWriteRoutes exercises Update, Delete and Duplicate. A
+// server older than 26.10 must refuse all three before their request is sent.
+// On 26.10 the test creates a command under a per-run token, and removes it and
+// every copy whose name carries the token.
+func TestIntegration_CommandWriteRoutes(t *testing.T) {
+	client := newIntegrationClient(t)
+	ctx := t.Context()
+
+	if !isAPIPlatformServer(t, client) {
+		_, updErr := client.Commands.Update(ctx, 1, &UpdateCommandRequest{Comment: new("x")})
+		delErr := client.Commands.Delete(ctx, 1)
+		_, dupErr := client.Commands.Duplicate(ctx, 1)
+		for what, err := range map[string]error{"Update": updErr, "Delete": delErr, "Duplicate": dupErr} {
+			if !errors.Is(err, ErrRequiresNewerCentreon) {
+				t.Errorf("%s error = %v, want it to wrap ErrRequiresNewerCentreon", what, err)
+			}
+		}
+		t.Skip("Update, Delete and Duplicate need Centreon 26.10 or later")
+	}
+
+	token := fmt.Sprintf("go-it-cmd-%d", time.Now().UnixNano())
+	created, err := client.Commands.Create(ctx, CreateCommandRequest{Name: token, Type: itCommandType, CommandLine: "/bin/true"})
+	if err != nil {
+		t.Fatalf("Commands.Create: %v", err)
+	}
+	t.Cleanup(func() { sweepITCommands(t, client, token) })
+	t.Cleanup(func() { deleteITCommand(t, client, created.ID) })
+
+	checkITCommandUpdates(t, client, created.ID, token)
+	checkITCommandDuplicateAndDelete(t, client, created.ID)
+}
+
+// sweepITCommands deletes every command whose name contains token, which
+// includes the server-named copies Duplicate makes.
+func sweepITCommands(t *testing.T, client *Client, token string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 30*time.Second)
+	defer cancel()
+	found, err := client.Commands.List(ctx, WithSearch(Lk("name", "%"+token+"%")), WithLimit(200))
+	if err != nil {
+		t.Errorf("cleanup: Commands.List: %v", err)
+		return
+	}
+	for i := range found.Result {
+		deleteITCommand(t, client, found.Result[i].ID)
+	}
+}
+
+// checkITCommandUpdates runs the Update cases against command id, whose name is
+// token.
+func checkITCommandUpdates(t *testing.T, client *Client, id int, token string) {
+	t.Helper()
+	ctx := t.Context()
+	connectorID := firstITConnectorID(t, client)
+
+	upd := &UpdateCommandRequest{CommandLine: new("/bin/false"), IsActivated: new(false), Comment: new("c")}
+	if connectorID != 0 {
+		upd.ConnectorID = &connectorID
+	}
+	got, err := client.Commands.Update(ctx, id, upd)
+	if err != nil {
+		t.Fatalf("Commands.Update: %v", err)
+	}
+	wantStr(t, "CommandLine", got.CommandLine, "/bin/false")
+	wantBool(t, "IsActivated", got.IsActivated, false)
+	wantStrPtr(t, "Comment", got.Comment, "c")
+	if connectorID != 0 && (got.Connector == nil || got.Connector.ID != connectorID) {
+		t.Errorf("Connector = %+v, want ID %d", got.Connector, connectorID)
+	}
+
+	got, err = client.Commands.Update(ctx, id, &UpdateCommandRequest{Comment: new(""), ConnectorID: new(0)})
+	if err != nil {
+		t.Fatalf("Commands.Update (clear): %v", err)
+	}
+	if got.Comment != nil || got.Connector != nil {
+		t.Errorf("after clearing, Comment = %v and Connector = %+v, want both nil", got.Comment, got.Connector)
+	}
+
+	// The server trims the name and turns inner whitespace into "_"; the token
+	// stays a substring, so the cleanup sweep still finds the command.
+	got, err = client.Commands.Update(ctx, id, &UpdateCommandRequest{Name: new("  " + token + " renamed  ")})
+	if err != nil {
+		t.Fatalf("Commands.Update (rename): %v", err)
+	}
+	wantStr(t, "Name", got.Name, token+"_renamed")
+
+	// A connector that does not exist is a 404 on the connector, not on the command.
+	_, err = client.Commands.Update(ctx, id, &UpdateCommandRequest{ConnectorID: new(999999)})
+	if _, isCmd := errors.AsType[*NotFoundError](err); isCmd {
+		t.Errorf("Update with a missing connector = %v, must not be a *NotFoundError", err)
+	}
+	if apiErr, ok := errors.AsType[*APIError](err); !ok || apiErr.HTTPStatus != http.StatusNotFound {
+		t.Errorf("Update with a missing connector error = %v, want an *APIError with HTTP 404", err)
+	}
+}
+
+// checkITCommandDuplicateAndDelete duplicates command id together with an ID
+// that does not exist, then deletes the copy twice.
+func checkITCommandDuplicateAndDelete(t *testing.T, client *Client, id int) {
+	t.Helper()
+	ctx := t.Context()
+
+	results, err := client.Commands.Duplicate(ctx, id, 999999999)
+	if _, ok := errors.AsType[*CommandDuplicateError](err); !ok {
+		t.Fatalf("Duplicate error = %v, want *CommandDuplicateError", err)
+	}
+	if len(results) != 2 || !results[0].OK() || results[1].OK() {
+		t.Fatalf("Duplicate results = %+v, want one copy and one failure", results)
+	}
+	copyID := results[0].ID
+	if copyID <= 0 {
+		t.Fatalf("copy ID = %d from IRI %q, want a positive ID", copyID, results[0].IRI)
+	}
+	if err := client.Commands.Delete(ctx, copyID); err != nil {
+		t.Fatalf("Commands.Delete(copy %d): %v", copyID, err)
+	}
+	if _, ok := errors.AsType[*NotFoundError](client.Commands.Delete(ctx, copyID)); !ok {
+		t.Errorf("second Delete of %d is not a *NotFoundError", copyID)
+	}
 }
 
 // TestIntegration_UserFilterLifecycle exercises the events-view user filter CRUD
