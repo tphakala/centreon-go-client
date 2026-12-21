@@ -223,6 +223,14 @@ func allPagingCases() []allPagingCase {
 			wantIDs: []int{1, 2, 3, 4}, wantCalls: 2,
 		},
 		{
+			name: "26.10 view without next stops before the total is reached", major: "26", minor: "10",
+			opts: []ListOption{WithLimit(2)}, wantLimit: "2",
+			pages: map[int]map[string]any{
+				1: withView(ldCollection(5, cmds(1, 2)...), ldView(commandsPath, 1, 1)),
+			},
+			wantIDs: []int{1, 2}, wantCalls: 1,
+		},
+		{
 			name: "26.10 single page with a bare view", major: "26", minor: "10",
 			opts: []ListOption{WithLimit(10)}, wantLimit: "10",
 			pages: map[int]map[string]any{
