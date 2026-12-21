@@ -163,19 +163,23 @@ const (
 	nextPageNone
 )
 
-// isLastPage determines whether the current page is the final one. An empty
-// page is always the last, whatever meta.total or the next-page link say, so a
-// server that reports a large total or a next link with empty results cannot
-// keep the iterator paging. Then the response's own next-page link decides when
-// it has one; without it the page size (userLimit, then meta.limit, then the
-// result count) is compared with meta.total.
-func isLastPage(page, userLimit int, meta Meta, resultCount int, next nextPage) bool {
+// isLastPage determines whether the current page is the final one. received is
+// the number of rows returned so far, this page included. An empty page is
+// always the last, whatever meta.total or the next-page link say, so a server
+// that reports a large total or a next link with empty results cannot keep the
+// iterator paging. Then the response's own next-page link decides when it has
+// one: a view without a next link ends the iteration, and a view with one keeps
+// it going until received reaches meta.total (or, when meta.total is 0, until
+// an empty page), so a server that keeps linking the same page still ends.
+// Without a view, the page size (userLimit, then meta.limit, then the result
+// count) is compared with meta.total.
+func isLastPage(page, userLimit int, meta Meta, resultCount, received int, next nextPage) bool {
 	if resultCount == 0 {
 		return true
 	}
 	switch next {
 	case nextPageLinked:
-		return false
+		return meta.Total > 0 && received >= meta.Total
 	case nextPageNone:
 		return true
 	case nextPageUnknown:
@@ -214,6 +218,7 @@ func allPages[T any](
 ) iter.Seq2[*T, error] {
 	return func(yield func(*T, error) bool) {
 		page := 1
+		received := 0
 		userLimit := applyOptions(opts).Limit
 
 		for {
@@ -233,7 +238,8 @@ func allPages[T any](
 				}
 			}
 
-			if isLastPage(page, userLimit, resp.Meta, len(resp.Result), next) {
+			received += len(resp.Result)
+			if isLastPage(page, userLimit, resp.Meta, len(resp.Result), received, next) {
 				return
 			}
 			page++

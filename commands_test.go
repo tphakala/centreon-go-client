@@ -181,6 +181,7 @@ type allPagingCase struct {
 	opts         []ListOption
 	wantLimit    string // itemsPerPage (limit on 25.10) the client must send, "" when none
 	pages        map[int]map[string]any
+	ignoresPage  bool // the server answers every request with pages[1]
 	wantIDs      []int
 	wantCalls    int
 }
@@ -255,6 +256,23 @@ func allPagingCases() []allPagingCase {
 			wantIDs: []int{1, 2, 3, 4, 5}, wantCalls: 3,
 		},
 		{
+			name: "26.10 server ignoring page stops once the total is received", major: "26", minor: "10",
+			opts: []ListOption{WithLimit(2)}, wantLimit: "2", ignoresPage: true,
+			pages: map[int]map[string]any{
+				1: withView(ldCollection(5, cmds(1, 2)...), ldView(commandsPath, 1, 50)),
+			},
+			wantIDs: []int{1, 2, 1, 2, 1, 2}, wantCalls: 3,
+		},
+		{
+			name: "26.10 next still linked on the page that completes the total", major: "26", minor: "10",
+			opts: []ListOption{WithLimit(100)}, wantLimit: "100",
+			pages: map[int]map[string]any{
+				1: withView(ldCollection(4, cmds(1, 2)...), ldView(commandsPath, 1, 3)),
+				2: withView(ldCollection(4, cmds(3, 4)...), ldView(commandsPath, 2, 3)),
+			},
+			wantIDs: []int{1, 2, 3, 4}, wantCalls: 2,
+		},
+		{
 			name: "26.10 empty page ends iteration even with next", major: "26", minor: "10",
 			opts: []ListOption{WithLimit(2)}, wantLimit: "2",
 			pages: map[int]map[string]any{
@@ -293,6 +311,9 @@ func (tc *allPagingCase) handler(t *testing.T, calls *atomic.Int32) http.Handler
 		q := r.URL.Query()
 		wantStr(t, limitKey, q.Get(limitKey), tc.wantLimit)
 		page, _ := strconv.Atoi(q.Get("page"))
+		if tc.ignoresPage {
+			page = 1
+		}
 		body, ok := tc.pages[page]
 		if !ok {
 			t.Errorf("unexpected request for page %d", page)
@@ -311,8 +332,10 @@ func TestCommandService_All_Paging(t *testing.T) {
 			var calls atomic.Int32
 			mux.HandleFunc("GET /centreon/api/latest"+commandsPath, tt.handler(t, &calls))
 
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
 			var ids []int
-			for cmd, err := range c.Commands.All(t.Context(), tt.opts...) {
+			for cmd, err := range c.Commands.All(ctx, tt.opts...) {
 				if err != nil {
 					t.Fatalf("All: %v", err)
 				}
