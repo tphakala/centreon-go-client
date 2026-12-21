@@ -1026,11 +1026,17 @@ func runUpdateCommandCase(t *testing.T, tc *updateCommandCase) {
 	tc.check(t, cmd, err)
 }
 
-func TestCommandService_Update_RejectsNegativeConnectorBeforeSending(t *testing.T) {
-	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// newNoRequestClient returns a client whose server fails the test on any request.
+func newNoRequestClient(t *testing.T) *Client {
+	t.Helper()
+	return newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
+}
+
+func TestCommandService_Update_RejectsNegativeConnectorBeforeSending(t *testing.T) {
+	c := newNoRequestClient(t)
 	if _, err := c.Commands.Update(t.Context(), 7, &UpdateCommandRequest{ConnectorID: new(-1)}); err == nil {
 		t.Fatal("Update error = nil, want an error for a negative ConnectorID")
 	}
@@ -1109,10 +1115,7 @@ func TestCommandService_Duplicate(t *testing.T) {
 	})
 
 	t.Run("no ids sends nothing", func(t *testing.T) {
-		c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
-			w.WriteHeader(http.StatusInternalServerError)
-		}))
+		c := newNoRequestClient(t)
 		if _, err := c.Commands.Duplicate(t.Context()); err == nil {
 			t.Fatal("Duplicate error = nil, want an error for no ids")
 		}
@@ -1144,10 +1147,11 @@ func writeRoutesBefore2610() []struct {
 	name string
 	call func(ctx context.Context, c *Client) error
 } {
-	return []struct {
+	type route = struct {
 		name string
 		call func(ctx context.Context, c *Client) error
-	}{
+	}
+	return []route{
 		{"Update", func(ctx context.Context, c *Client) error {
 			_, err := c.Commands.Update(ctx, 7, &UpdateCommandRequest{CommandLine: new("/x")})
 			return err
@@ -1193,13 +1197,12 @@ func TestCommandService_WriteRoutesRecheckVersion(t *testing.T) {
 	mux, c := newTestMux(t)
 	var probes atomic.Int32
 	mux.HandleFunc("GET /centreon/api/latest/platform/versions", func(w http.ResponseWriter, _ *http.Request) {
-		minor := "10"
 		major := "25"
 		if probes.Add(1) > 1 {
 			major = "26"
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"web":     map[string]any{"version": major + "." + minor + ".0", "major": major, "minor": minor, "fix": "0"},
+			"web":     map[string]any{"version": major + ".10.0", "major": major, "minor": "10", "fix": "0"},
 			"modules": map[string]any{}, "widgets": map[string]any{},
 		})
 	})
