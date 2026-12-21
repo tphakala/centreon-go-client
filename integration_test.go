@@ -2336,12 +2336,15 @@ func TestIntegration_ResourceNotFound_NotRoute(t *testing.T) {
 	t.Logf("resource 404 correctly not classified as a routing 404: %v", apiErr.Message)
 }
 
-// TestIntegration_CollectionsAllPages drains Commands.All and Connectors.All
-// over several small pages and compares the row count with the server's total.
-// It checks the real wire shape (on 26.10 the view and its next link, on older
-// versions the legacy meta), so a server change that makes the client read a
-// non-last page as the last one shows up as missing rows. It does not
-// reproduce #137: the live server serves the page size it is asked for.
+// TestIntegration_CollectionsAllPages drains Commands.All, Connectors.All and
+// ServiceCategories.All over several small pages, fails on a repeated ID, and
+// compares the row count with the server's total. It checks the real wire shape
+// (on 26.10 the view and its next link, on older versions the legacy meta), so
+// a server change that makes the client read a non-last page as the last one
+// shows up as missing rows. On Centreon 25.10.20 the service categories
+// endpoint ignores page and limit and returns every row (checked live), so it
+// also covers a server that serves more rows than asked. It does not reproduce
+// #137: no live endpoint has been seen to serve fewer rows than asked.
 func TestIntegration_CollectionsAllPages(t *testing.T) {
 	client := newIntegrationClient(t)
 	ctx := t.Context()
@@ -2367,6 +2370,9 @@ func TestIntegration_CollectionsAllPages(t *testing.T) {
 					if err != nil {
 						return 0, err
 					}
+					if ids[cmd.ID] {
+						return 0, fmt.Errorf("command %d yielded twice", cmd.ID)
+					}
 					ids[cmd.ID] = true
 				}
 				return len(ids), nil
@@ -2387,7 +2393,33 @@ func TestIntegration_CollectionsAllPages(t *testing.T) {
 					if err != nil {
 						return 0, err
 					}
+					if ids[conn.ID] {
+						return 0, fmt.Errorf("connector %d yielded twice", conn.ID)
+					}
 					ids[conn.ID] = true
+				}
+				return len(ids), nil
+			},
+		},
+		{
+			name: "ServiceCategories",
+			total: func() (int, error) {
+				resp, err := client.ServiceCategories.List(ctx, WithLimit(1))
+				if err != nil {
+					return 0, err
+				}
+				return resp.Meta.Total, nil
+			},
+			count: func() (int, error) {
+				ids := map[int]bool{}
+				for cat, err := range client.ServiceCategories.All(ctx, WithLimit(2)) {
+					if err != nil {
+						return 0, err
+					}
+					if ids[cat.ID] {
+						return 0, fmt.Errorf("service category %d yielded twice", cat.ID)
+					}
+					ids[cat.ID] = true
 				}
 				return len(ids), nil
 			},

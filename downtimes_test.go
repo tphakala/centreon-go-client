@@ -2,8 +2,10 @@ package centreon
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -468,6 +470,64 @@ func TestDowntimeService_CancelForService(t *testing.T) {
 	}
 	if cancelledIDs[0] != "3" {
 		t.Errorf("cancelled ID = %q, want %q", cancelledIDs[0], "3")
+	}
+}
+
+// TestDowntimeService_Cancel_RepeatedPage pins that CancelForHost and
+// CancelForService return an error wrapping ErrRepeatedPage when the list
+// answers every page request with the same page and reports no total, and
+// that the first page's downtime was cancelled once before the error.
+func TestDowntimeService_Cancel_RepeatedPage(t *testing.T) {
+	downtime := map[string]any{
+		"id": 1, "host_id": 10, "service_id": 5, "comment": "dt",
+		"is_fixed": true, "start_time": "2024-01-15T08:00:00Z",
+		"end_time": "2024-01-15T10:00:00Z", "duration": 3600,
+		"poller_id": 1, "is_cancelled": false, "is_started": true,
+		"author_name": "admin",
+	}
+	tests := []struct {
+		name     string
+		listPath string
+		cancel   func(*Client) error
+	}{
+		{
+			name:     "CancelForHost",
+			listPath: "/monitoring/hosts/10/downtimes",
+			cancel:   func(c *Client) error { return c.Downtimes.CancelForHost(t.Context(), 10) },
+		},
+		{
+			name:     "CancelForService",
+			listPath: "/monitoring/hosts/10/services/5/downtimes",
+			cancel:   func(c *Client) error { return c.Downtimes.CancelForService(t.Context(), 10, 5) },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mux, c := newTestMux(t)
+			var lists, cancels atomic.Int32
+			mux.HandleFunc("GET /centreon/api/latest"+tt.listPath, func(w http.ResponseWriter, r *http.Request) {
+				if lists.Add(1) > 3 {
+					t.Error("iterator kept paging")
+					writeJSON(w, http.StatusInternalServerError, map[string]any{"message": "stop"})
+					return
+				}
+				writeJSON(w, http.StatusOK, map[string]any{
+					"result": []map[string]any{downtime},
+					"meta":   map[string]any{"page": 1, "limit": 10},
+				})
+			})
+			mux.HandleFunc("DELETE /centreon/api/latest/monitoring/downtimes/1", func(w http.ResponseWriter, r *http.Request) {
+				cancels.Add(1)
+				w.WriteHeader(http.StatusNoContent)
+			})
+
+			err := tt.cancel(c)
+			if !errors.Is(err, ErrRepeatedPage) {
+				t.Fatalf("error = %v, want one wrapping ErrRepeatedPage", err)
+			}
+			wantInt(t, "list requests", int(lists.Load()), 2)
+			wantInt(t, "cancelled downtimes", int(cancels.Load()), 1)
+		})
 	}
 }
 

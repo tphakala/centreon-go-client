@@ -18,7 +18,7 @@ import (
 // itemsPerPage instead of page and limit, name[eq] and name[lk] instead of the
 // search JSON, and sort[field]=DIR instead of sort_by. They answer with a bare
 // array, or with a JSON-LD {member, totalItems, view} object when asked for
-// application/ld+json (All follows the view's next link), and they silently
+// application/ld+json (All stops at a view that links no next page), and they silently
 // ignore any query key they do not know. The code in this file translates
 // ListOptions into that format, and refuses an option it cannot translate
 // exactly instead of letting the server ignore it and return every row.
@@ -290,10 +290,8 @@ func listCollection[T any](
 	return resp, err
 }
 
-// allCollection iterates a collection like all, but on Centreon 26.10 it asks
-// for another page while the response's view links one and fewer rows than a
-// positive total have arrived, so a server that serves fewer rows than
-// WithLimit asked for does not end it early.
+// allCollection iterates a collection like all, and on Centreon 26.10 it also
+// stops at a response whose view links no next page.
 func allCollection[T any](
 	ctx context.Context, c *Client, path string, spec *collectionSpec, opts []ListOption,
 ) iter.Seq2[*T, error] {

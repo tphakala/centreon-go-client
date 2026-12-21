@@ -81,6 +81,11 @@ if centreon.IsRouteNotFound(err) {
 	fmt.Println("not available on this Centreon version")
 }
 
+// A list endpoint answered a page request with the page before it.
+if errors.Is(err, centreon.ErrRepeatedPage) {
+	fmt.Println("the server ignored the page number; the listing may be incomplete")
+}
+
 // The call was refused before the operation's request was sent, because the
 // Centreon is too old for it, for example Commands.Update before 26.10.
 if errors.Is(err, centreon.ErrRequiresNewerCentreon) {

@@ -197,37 +197,57 @@ type pagedItem struct {
 	ID int `json:"id"`
 }
 
-// serveInflatedTotal registers a list handler that answers each page from
-// pages (missing pages are empty) with meta.total fixed at 100000. It fails
-// the test and answers 500 once more than maxCalls requests arrive, so a
-// regressed iterator stops quickly instead of walking total/limit pages.
-func serveInflatedTotal(t *testing.T, mux *http.ServeMux, pages map[int][]pagedItem, metaLimit, maxCalls int) *atomic.Int32 {
+// pagesServer describes how the test list endpoint answers: each page comes
+// from pages (missing pages are empty), meta.total is total unless totals
+// overrides it for that page, and ignoresPage answers every request from
+// pages[1].
+type pagesServer struct {
+	pages       map[int][]pagedItem
+	metaLimit   int
+	total       int
+	totals      map[int]int
+	ignoresPage bool
+	maxCalls    int
+}
+
+// servePages registers the list handler for s. It fails the test and answers
+// 500 once more than s.maxCalls requests arrive, so a regressed iterator stops
+// quickly instead of paging until the context ends.
+func servePages(t *testing.T, mux *http.ServeMux, s pagesServer) *atomic.Int32 {
 	t.Helper()
 	var calls atomic.Int32
 	mux.HandleFunc("GET /centreon/api/latest/items", func(w http.ResponseWriter, r *http.Request) {
 		n := int(calls.Add(1))
-		if n > maxCalls {
-			t.Errorf("request %d: iterator kept paging past an empty page", n)
+		if n > s.maxCalls {
+			t.Errorf("request %d: iterator kept paging", n)
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"message": "stop"})
 			return
 		}
 		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 		page = max(page, 1)
-		result := pages[page]
+		total := s.total
+		if v, ok := s.totals[page]; ok {
+			total = v
+		}
+		if s.ignoresPage {
+			page = 1
+		}
+		result := s.pages[page]
 		if result == nil {
 			result = []pagedItem{}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"result": result,
-			"meta":   map[string]any{"page": page, "limit": metaLimit, "total": 100000},
+			"meta":   map[string]any{"page": page, "limit": s.metaLimit, "total": total},
 		})
 	})
 	return &calls
 }
 
-// collectIDs drains all over the test list endpoint and fails the test on any iterator error.
-func collectIDs(t *testing.T, c *Client, opts []ListOption) []int {
-	t.Helper()
+// collectIDs drains all over the test list endpoint and returns the IDs read
+// until the first iterator error, which it returns as well. It overwrites each
+// row's ID after reading it, as a consumer reusing the row would.
+func collectIDs(ctx context.Context, c *Client, opts []ListOption) ([]int, error) {
 	listFn := func(ctx context.Context, opts ...ListOption) (*ListResponse[pagedItem], error) {
 		var resp ListResponse[pagedItem]
 		if err := c.list(ctx, "/items", opts, &resp); err != nil {
@@ -236,48 +256,121 @@ func collectIDs(t *testing.T, c *Client, opts []ListOption) []int {
 		return &resp, nil
 	}
 	var ids []int
-	for ptr, err := range all(t.Context(), listFn, opts) {
+	for ptr, err := range all(ctx, listFn, opts) {
 		if err != nil {
-			t.Fatalf("all: %v", err)
+			return ids, err
 		}
 		ids = append(ids, ptr.ID)
+		ptr.ID = -1
 	}
-	return ids
+	return ids, nil
 }
 
-// TestAll_EmptyPageStops pins that an empty page ends iteration even when
-// meta.total says more items remain.
-func TestAll_EmptyPageStops(t *testing.T) {
+// TestPageRepeatCheck_EncodeFailure pins that rows which cannot be encoded are
+// never reported as a repeat and leave nothing to compare the next page with.
+func TestPageRepeatCheck_EncodeFailure(t *testing.T) {
+	var r pageRepeatCheck
+	rows := []pagedItem{{ID: 1}}
+	if r.repeats(rows) {
+		t.Fatal("first page reported as a repeat")
+	}
+	if r.repeats(make(chan int)) {
+		t.Error("rows that fail to encode reported as a repeat")
+	}
+	if r.repeats(rows) {
+		t.Error("page after an encode failure compared with the page before it")
+	}
+	if !r.repeats(rows) {
+		t.Error("identical page not reported as a repeat")
+	}
+}
+
+// TestAll_StopRule pins when All stops paging: on an empty page, once the rows
+// received reach a positive total, and on an exact repeat of the previous page.
+// The page size (WithLimit or meta.limit) never decides it.
+func TestAll_StopRule(t *testing.T) {
+	cappedPages := map[int][]pagedItem{1: {{ID: 1}, {ID: 2}}, 2: {{ID: 3}, {ID: 4}}, 3: {{ID: 5}}}
 	tests := []struct {
 		name      string
 		opts      []ListOption
-		pages     map[int][]pagedItem
-		metaLimit int
+		srv       pagesServer
 		wantIDs   []int
 		wantCalls int
+		wantErrIs error
 	}{
 		{
 			name:      "first page empty, user limit",
 			opts:      []ListOption{WithLimit(50)},
-			metaLimit: 50,
+			srv:       pagesServer{metaLimit: 50, total: 100000},
 			wantCalls: 1,
 		},
 		{
 			name:      "first page empty, server limit only",
-			metaLimit: 10,
+			srv:       pagesServer{metaLimit: 10, total: 100000},
 			wantCalls: 1,
 		},
 		{
 			name:      "first page empty, no limit anywhere",
+			srv:       pagesServer{total: 100000},
 			wantCalls: 1,
 		},
 		{
 			name:      "full page then empty page",
 			opts:      []ListOption{WithLimit(2)},
-			pages:     map[int][]pagedItem{1: {{ID: 1}, {ID: 2}}},
-			metaLimit: 2,
+			srv:       pagesServer{pages: map[int][]pagedItem{1: {{ID: 1}, {ID: 2}}}, metaLimit: 2, total: 100000},
 			wantIDs:   []int{1, 2},
 			wantCalls: 2,
+		},
+		{
+			name:      "capped server with a total",
+			opts:      []ListOption{WithLimit(5)},
+			srv:       pagesServer{pages: cappedPages, metaLimit: 5, total: 5},
+			wantIDs:   []int{1, 2, 3, 4, 5},
+			wantCalls: 3,
+		},
+		{
+			name:      "capped server without a total",
+			opts:      []ListOption{WithLimit(5)},
+			srv:       pagesServer{pages: cappedPages, metaLimit: 5},
+			wantIDs:   []int{1, 2, 3, 4, 5},
+			wantCalls: 4,
+		},
+		{
+			name: "server ignoring page and limit, with a total",
+			opts: []ListOption{WithLimit(1)},
+			srv: pagesServer{
+				pages: map[int][]pagedItem{1: {{ID: 1}, {ID: 2}, {ID: 3}, {ID: 4}}}, metaLimit: 1, total: 4, ignoresPage: true,
+			},
+			wantIDs:   []int{1, 2, 3, 4},
+			wantCalls: 1,
+		},
+		{
+			name: "repeated full page without a total",
+			opts: []ListOption{WithLimit(2)},
+			srv: pagesServer{
+				pages: map[int][]pagedItem{1: {{ID: 1}, {ID: 2}}}, metaLimit: 2, ignoresPage: true,
+			},
+			wantIDs:   []int{1, 2},
+			wantCalls: 2,
+			wantErrIs: ErrRepeatedPage,
+		},
+		{
+			name: "total shrinks below the rows received",
+			opts: []ListOption{WithLimit(5)},
+			srv: pagesServer{
+				pages: map[int][]pagedItem{1: {{ID: 1}, {ID: 2}}, 2: {{ID: 3}}}, metaLimit: 5, totals: map[int]int{1: 5, 2: 2},
+			},
+			wantIDs:   []int{1, 2, 3},
+			wantCalls: 2,
+		},
+		{
+			name: "total grows between pages",
+			opts: []ListOption{WithLimit(5)},
+			srv: pagesServer{
+				pages: cappedPages, metaLimit: 5, totals: map[int]int{1: 3, 2: 5, 3: 5},
+			},
+			wantIDs:   []int{1, 2, 3, 4, 5},
+			wantCalls: 3,
 		},
 	}
 
@@ -286,10 +379,14 @@ func TestAll_EmptyPageStops(t *testing.T) {
 			t.Parallel()
 
 			mux, c := newTestMux(t)
-			calls := serveInflatedTotal(t, mux, tt.pages, tt.metaLimit, tt.wantCalls+2)
+			tt.srv.maxCalls = tt.wantCalls + 2
+			calls := servePages(t, mux, tt.srv)
 
-			got := collectIDs(t, c, tt.opts)
+			got, err := collectIDs(t.Context(), c, tt.opts)
 
+			if !errors.Is(err, tt.wantErrIs) {
+				t.Fatalf("All error = %v, want %v", err, tt.wantErrIs)
+			}
 			wantInt(t, "handler calls", int(calls.Load()), tt.wantCalls)
 			if !slices.Equal(got, tt.wantIDs) {
 				t.Errorf("collected %v, want %v", got, tt.wantIDs)
