@@ -29,6 +29,8 @@ Every resource below also has `List` and `All`.
 
 `Get` on hosts, services and their templates returns the full configuration, including custom macros. On versions before 25.10 it fails with a 404; use `GetByID` for the shorter list form, or `Services.ListByHost` for services.
 
+`Services` and `HostGroups` also have bulk operations, see [Bulk operations](#bulk-operations).
+
 On Centreon Cloud these reads and the template lists return fewer fields. The check, notification and inheritance toggles that only an on-premises server sends are pointers, and read nil there.
 
 ## Updating
@@ -66,6 +68,41 @@ Configuration changes take effect once the poller reloads:
 err := client.MonitoringServers.GenerateAndReload(ctx, serverID) // one poller
 err = client.MonitoringServers.GenerateAndReloadAll(ctx)         // all pollers
 ```
+
+## Bulk operations
+
+`Services.DeleteMany`, `HostGroups.DeleteMany`, `HostGroups.Duplicate` and `Commands.Duplicate` act on several objects in one request. The server answers HTTP 200 with one entry per object, so a failure in one entry does not fail the call. Each method returns one `BulkResult` per entry, in the order the server sent them, and a `*BulkError` when any entry was not successful. A nil error means every entry succeeded. `Status` is the entry's own HTTP status, and `OK` reports whether it is 2xx.
+
+```go
+results, err := client.Services.DeleteMany(ctx, 41, 42, 43)
+if bulkErr, ok := errors.AsType[*centreon.BulkError](err); ok {
+	for _, f := range bulkErr.Failed {
+		fmt.Printf("service %d: %d %s\n", f.ID, f.Status, f.Message)
+	}
+} else if err != nil {
+	return err // the request itself failed
+}
+_ = results // every entry, including the failed ones
+```
+
+`ID` is the object the entry's `Href` names. For `Services.DeleteMany`, `HostGroups.DeleteMany` and `HostGroups.Duplicate` that is the object you asked about, so you can match a result to your input. For `Commands.Duplicate` it is the new copy, and 0 for an entry that is not a copy. An entry whose `Href` carries no ID has ID 0.
+
+An empty ID list, and a `HostGroups.Duplicate` count below 1, return an error before any request is sent, because the server answers those with a success that does nothing. A 404 entry in a delete means the object does not exist, which includes one an earlier call already deleted, so repeating a `DeleteMany` fails.
+
+`HostGroups.Duplicate(ctx, ids, count)` makes `count` copies of each group. The response does not return the copies' IDs. On Centreon 25.10.20 a copy is named `<name>_<n>` with the smallest free `n` from 1, and keeps the alias and the host links, so list by name to find the copies:
+
+```go
+_, err := client.HostGroups.Duplicate(ctx, []int{groupID}, 2)
+copies, err := client.HostGroups.List(ctx, centreon.WithSearch(centreon.Lk("name", "linux-servers_%")))
+```
+
+Calling it again makes further copies.
+
+These calls were tested on Centreon 25.10 and 26.10.
+
+### Deploying services
+
+`Services.Deploy(ctx, hostID)` creates, on a host, a service for each service template linked to the host's templates that the host does not have yet, and returns the created services. It returns nil and a nil error when nothing was created, which Centreon also answers for a host ID that does not exist (checked on 25.10.20), so a nil result does not prove the host exists. Calling it again is safe: a second call finds nothing to create. The returned services do not carry `NotificationInterval`, `Categories`, `Groups` or `Macros`; call `Services.Get` for those.
 
 ## Custom macros
 
@@ -122,7 +159,7 @@ Centreon 26.10 changed the commands and connectors endpoints, and the client pic
 - A field one version does not send is a pointer, and nil means the server did not send it. `IsShell` is nil in a 26.10 list, and `IsLocked` is nil on 26.10. The 26.10 list adds `IsFromMonitoringConnector` and the `Used*Count` fields.
 - A 26.10 connector has no `Commands` list.
 - `Update` sends a JSON merge patch and returns the stored command. A nil field of `UpdateCommandRequest` is left unchanged, a pointer to `""` clears `Comment`, and a pointer to 0 removes the connector. The server trims a name and turns inner whitespace into `_`, and refuses a different command type, so there is no `Type` field. A 404 is a `*NotFoundError`, except when the request sets a connector: then it stays an `*APIError`, because the connector may be the missing object.
-- `Duplicate` returns one `CommandDuplicateResult` per entry the server answers with, plus a `*CommandDuplicateError` when any entry failed, so a nil error means every command was copied. The server names the copies, and the results do not say which source each came from.
+- `Duplicate` returns one `BulkResult` per entry the server answers with, plus a `*BulkError` when any entry failed, so a nil error means every command was copied. The server names the copies, and the results do not say which source each came from.
 
 26.10 accepts fewer list filters than the search syntax offers. See [Commands and connectors on Centreon 26.10](querying.md#commands-and-connectors-on-centreon-2610).
 

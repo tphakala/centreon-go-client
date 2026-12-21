@@ -1432,15 +1432,15 @@ func checkITCommandDuplicateAndDelete(t *testing.T, client *Client, id int) {
 	ctx := t.Context()
 
 	results, err := client.Commands.Duplicate(ctx, id, 999999999)
-	if _, ok := errors.AsType[*CommandDuplicateError](err); !ok {
-		t.Fatalf("Duplicate error = %v, want *CommandDuplicateError", err)
+	if _, ok := errors.AsType[*BulkError](err); !ok {
+		t.Fatalf("Duplicate error = %v, want *BulkError", err)
 	}
 	if len(results) != 2 || !results[0].OK() || results[1].OK() {
 		t.Fatalf("Duplicate results = %+v, want one copy and one failure", results)
 	}
 	copyID := results[0].ID
 	if copyID <= 0 {
-		t.Fatalf("copy ID = %d from IRI %q, want a positive ID", copyID, results[0].IRI)
+		t.Fatalf("copy ID = %d from IRI %q, want a positive ID", copyID, results[0].Href)
 	}
 	if err := client.Commands.Delete(ctx, copyID); err != nil {
 		t.Fatalf("Commands.Delete(copy %d): %v", copyID, err)

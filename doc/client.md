@@ -66,6 +66,11 @@ if notFound, ok := errors.AsType[*centreon.NotFoundError](err); ok {
 	fmt.Printf("%s %d not found\n", notFound.Resource, notFound.ID)
 }
 
+// A bulk call where some entries failed. The results are returned too.
+if bulkErr, ok := errors.AsType[*centreon.BulkError](err); ok {
+	fmt.Printf("%s: %d of %d failed\n", bulkErr.Op, len(bulkErr.Failed), bulkErr.Total)
+}
+
 // A list option the endpoint cannot apply with the meaning you gave it.
 if errors.Is(err, centreon.ErrUnsupportedListOption) {
 	fmt.Println("use a filter this endpoint supports")

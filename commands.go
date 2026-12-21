@@ -8,9 +8,7 @@ import (
 	"fmt"
 	"iter"
 	"net/http"
-	"path"
 	"strconv"
-	"strings"
 )
 
 // CommandType is the type of a Centreon command. Centreon 25.10 and earlier
@@ -228,42 +226,6 @@ func (r *UpdateCommandRequest) body() apiPlatformUpdateCommandBody {
 	return b
 }
 
-// CommandDuplicateResult is the outcome for one entry of CommandService.Duplicate.
-type CommandDuplicateResult struct {
-	// ID is the new command's ID, taken from IRI; 0 when the copy failed.
-	ID int `json:"-"`
-	// IRI is the new command's IRI as the server sent it; "" when the copy failed.
-	IRI string `json:"command"`
-	// Status is the status of this entry: 204 for a copy, 404 for a missing
-	// source and 403 for a source the user may not duplicate (the codes
-	// DuplicateCommandsProcessor.php:129-165 emits in Centreon 26.10.2).
-	Status  int    `json:"status"`
-	Message string `json:"message"`
-}
-
-// OK reports whether the entry is a successful copy (a 2xx Status).
-func (r *CommandDuplicateResult) OK() bool {
-	return r.Status >= http.StatusOK && r.Status < http.StatusMultipleChoices
-}
-
-// CommandDuplicateError is returned by CommandService.Duplicate, together with
-// the full results, when one or more entries were not copied. Test for it with
-// errors.AsType.
-type CommandDuplicateError struct {
-	// Failed holds the entries that were not copied, in server order.
-	Failed []CommandDuplicateResult
-	// Total is the number of entries the server answered with.
-	Total int
-}
-
-func (e *CommandDuplicateError) Error() string {
-	msgs := make([]string, 0, len(e.Failed))
-	for i := range e.Failed {
-		msgs = append(msgs, e.Failed[i].Message)
-	}
-	return fmt.Sprintf("centreon: duplicate commands: %d of %d failed: %s", len(e.Failed), e.Total, strings.Join(msgs, "; "))
-}
-
 // commandsBasePath is the commands collection route.
 const commandsBasePath = "/configuration/commands"
 
@@ -465,15 +427,20 @@ func (s *CommandService) perIDError(err error, used ComponentVersion, id int, se
 //
 // The server answers HTTP 200 with one entry per outcome, and Duplicate always
 // returns all of them. When any entry is not a copy, the error is a
-// *CommandDuplicateError listing those entries, so a nil error means every
-// command was copied. The server names a copy itself (the source name plus a
+// *BulkError listing those entries, so a nil error means every command was
+// copied. An entry's ID is the copy's ID, read from the IRI in its Href, and 0
+// for an entry that is not a copy. Entry statuses are 204 for a copy, 404 for a
+// missing source and 403 for a source the user may not duplicate (the codes
+// DuplicateCommandsProcessor.php:129-165 emits in Centreon 26.10.2).
+//
+// The server names a copy itself (the source name plus a
 // unique suffix, checked live on 26.10.2). The entries do not say which source
 // each came from: Centreon 26.10.2 lists the copies first, then the missing
 // sources (404), then the sources the user may not duplicate (403)
 // (DuplicateCommandsProcessor.php:114-165 in Centreon 26.10.2), and a repeated ID
 // is copied once with no failure entry, because the missing IDs are
 // array_diff(requested, found) (DuplicateCommandsCommandHandler.php:70 there).
-func (s *CommandService) Duplicate(ctx context.Context, ids ...int) ([]CommandDuplicateResult, error) {
+func (s *CommandService) Duplicate(ctx context.Context, ids ...int) ([]BulkResult, error) {
 	if len(ids) == 0 {
 		return nil, errors.New("centreon: no command IDs to duplicate")
 	}
@@ -481,31 +448,29 @@ func (s *CommandService) Duplicate(ctx context.Context, ids ...int) ([]CommandDu
 	if err != nil {
 		return nil, err
 	}
-	var results []CommandDuplicateResult
+	var entries []commandDuplicateEntry
 	if err := s.client.post(ctx, commandsBasePath+"/_duplicate", struct {
 		IDs []int `json:"ids"`
-	}{ids}, &results); err != nil {
+	}{ids}, &entries); err != nil {
 		if IsRouteNotFound(err) {
 			s.client.forgetServerVersion(used)
 		}
 		return nil, err
 	}
 
-	var failed []CommandDuplicateResult
-	for i := range results {
-		r := &results[i]
-		if !r.OK() {
-			failed = append(failed, *r)
-			continue
-		}
-		// An IRI that does not end in an ID leaves ID 0; the copy exists and the
-		// IRI still names it.
-		if id, err := strconv.Atoi(path.Base(r.IRI)); err == nil {
-			r.ID = id
-		}
+	results := make([]BulkResult, len(entries))
+	for i, e := range entries {
+		results[i] = BulkResult{Href: e.Command, Status: e.Status, Message: e.Message}
 	}
-	if len(failed) > 0 {
-		return results, &CommandDuplicateError{Failed: failed, Total: len(results)}
-	}
-	return results, nil
+	// An IRI that does not end in an ID leaves ID 0; the copy exists and the
+	// IRI still names it.
+	return results, finishBulk("duplicate commands", results, idFromPath)
+}
+
+// commandDuplicateEntry is one entry of the commands _duplicate response, which
+// names the copy under "command" where the other bulk routes use "href".
+type commandDuplicateEntry struct {
+	Command string `json:"command"`
+	Status  int    `json:"status"`
+	Message string `json:"message"`
 }
