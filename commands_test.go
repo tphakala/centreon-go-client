@@ -264,6 +264,14 @@ func allPagingCases() []allPagingCase {
 			wantIDs: []int{1, 2, 1, 2, 1, 2}, wantCalls: 3,
 		},
 		{
+			name: "26.10 next linked without a total falls back to the page-size rule", major: "26", minor: "10",
+			opts: []ListOption{WithLimit(3)}, wantLimit: "3", ignoresPage: true,
+			pages: map[int]map[string]any{
+				1: withView(ldCollection(0, cmds(1, 2)...), ldView(commandsPath, 1, 50)),
+			},
+			wantIDs: []int{1, 2}, wantCalls: 1,
+		},
+		{
 			name: "26.10 next still linked on the page that completes the total", major: "26", minor: "10",
 			opts: []ListOption{WithLimit(100)}, wantLimit: "100",
 			pages: map[int]map[string]any{

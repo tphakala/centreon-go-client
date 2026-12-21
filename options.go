@@ -169,17 +169,20 @@ const (
 // that reports a large total or a next link with empty results cannot keep the
 // iterator paging. Then the response's own next-page link decides when it has
 // one: a view without a next link ends the iteration, and a view with one keeps
-// it going until received reaches meta.total (or, when meta.total is 0, until
-// an empty page), so a server that keeps linking the same page still ends.
-// Without a view, the page size (userLimit, then meta.limit, then the result
-// count) is compared with meta.total.
+// it going until received reaches meta.total, so a server that keeps linking
+// the same page still ends. A next link is followed only while meta.total is
+// positive; without a total, and without a view, the page size (userLimit,
+// then meta.limit, then the result count) is compared with meta.total, or with
+// the result count when there is no total.
 func isLastPage(page, userLimit int, meta Meta, resultCount, received int, next nextPage) bool {
 	if resultCount == 0 {
 		return true
 	}
 	switch next {
 	case nextPageLinked:
-		return meta.Total > 0 && received >= meta.Total
+		if meta.Total > 0 {
+			return received >= meta.Total
+		}
 	case nextPageNone:
 		return true
 	case nextPageUnknown:

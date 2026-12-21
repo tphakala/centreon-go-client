@@ -291,9 +291,9 @@ func listCollection[T any](
 }
 
 // allCollection iterates a collection like all, but on Centreon 26.10 it asks
-// for another page while the response's view links one and fewer rows than the
-// total have arrived, so a server that serves fewer rows than WithLimit asked
-// for does not end it early.
+// for another page while the response's view links one and fewer rows than a
+// positive total have arrived, so a server that serves fewer rows than
+// WithLimit asked for does not end it early.
 func allCollection[T any](
 	ctx context.Context, c *Client, path string, spec *collectionSpec, opts []ListOption,
 ) iter.Seq2[*T, error] {
