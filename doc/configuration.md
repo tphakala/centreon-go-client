@@ -110,7 +110,7 @@ macros, err := client.Hosts.ResolveMacros(ctx, hostID)
 
 `Create` returns the whole `*Command` instead of an ID. `Get` returns a missing command as a `*NotFoundError` on every version. On Centreon 26.10 and later it reads the per-id route, which adds `Macros`, `IsShell`, and `Connector` and `Comment` when they are set. Before 26.10 there is no per-id route, so `Get` filters the list and returns the list fields only.
 
-`Update`, `Delete` and `Duplicate` need Centreon 26.10 or later. On an older server they return an error wrapping `ErrRequiresNewerCentreon` before sending anything, and so does `Create` with a non-empty `Comment`. Before refusing, the client requests the server version again, so a Centreon upgraded under a running client is not refused from a stale cache.
+`Update`, `Delete` and `Duplicate` need Centreon 26.10 or later. On an older server they return an error wrapping `ErrRequiresNewerCentreon` before any request to the commands routes, and so does `Create` with a non-empty `Comment`. Before refusing, the client requests the server version again, so a Centreon upgraded under a running client is not refused from a stale cache.
 
 `Create` takes `ConnectorID` (0 means none), which the client sends as `connector_id` on 25.10 and as a connector IRI on 26.10, and `Comment` (26.10 and later). A `ConnectorID` that names no connector is an `*APIError` (HTTP 404 on 26.10).
 

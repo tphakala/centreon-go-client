@@ -76,8 +76,8 @@ if centreon.IsRouteNotFound(err) {
 	fmt.Println("not available on this Centreon version")
 }
 
-// The call was refused before sending because the Centreon is too old for it,
-// for example Commands.Update on a version before 26.10.
+// The call was refused before the operation's request was sent, because the
+// Centreon is too old for it, for example Commands.Update before 26.10.
 if errors.Is(err, centreon.ErrRequiresNewerCentreon) {
 	fmt.Println("upgrade Centreon to use this")
 }

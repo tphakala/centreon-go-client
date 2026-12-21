@@ -156,7 +156,8 @@ type CommandMacro struct {
 //
 // ConnectorID is sent as connector_id on 25.10 and as a connector IRI on 26.10.
 // Comment is a 26.10 field: on an older server a non-empty Comment makes Create
-// return an error wrapping ErrRequiresNewerCentreon before sending anything.
+// return an error wrapping ErrRequiresNewerCentreon before any request to the
+// commands routes.
 type CreateCommandRequest struct {
 	Name        string      `json:"name"`
 	Type        CommandType `json:"type"`
@@ -268,8 +269,8 @@ const commandsBasePath = "/configuration/commands"
 
 // CommandService provides command operations. List, All, Get and Create work on
 // every supported Centreon version; Update, Delete and Duplicate need 26.10 or
-// later and return an error wrapping ErrRequiresNewerCentreon before sending
-// anything on an older server.
+// later and, on an older server, return an error wrapping
+// ErrRequiresNewerCentreon before any request to the commands routes.
 type CommandService struct {
 	client *Client
 }
@@ -392,8 +393,9 @@ func commandPath(id int) string {
 
 // Update changes the fields of command id that req sets and returns the stored
 // command. It needs Centreon 26.10 or later; on an older server it returns an
-// error wrapping ErrRequiresNewerCentreon before sending anything. It sends a
-// JSON merge patch (Content-Type application/merge-patch+json, the only type
+// error wrapping ErrRequiresNewerCentreon before any request to the commands
+// routes. It sends a JSON merge patch (Content-Type
+// application/merge-patch+json, the only type
 // Centreon 26.10.2 accepts, checked live).
 //
 // A missing command is a *NotFoundError, except when req sets a connector: a 404
@@ -421,8 +423,8 @@ func (s *CommandService) Update(ctx context.Context, id int, req *UpdateCommandR
 }
 
 // Delete removes command id. It needs Centreon 26.10 or later; on an older
-// server it returns an error wrapping ErrRequiresNewerCentreon before sending
-// anything. A missing command is a *NotFoundError. Centreon 26.10 refuses (HTTP
+// server it returns an error wrapping ErrRequiresNewerCentreon before any
+// request to the commands routes. A missing command is a *NotFoundError. Centreon 26.10 refuses (HTTP
 // 400) a command that comes from a monitoring connector
 // (IsFromMonitoringConnector); that case is NOT MEASURED live.
 func (s *CommandService) Delete(ctx context.Context, id int) error {
@@ -457,8 +459,9 @@ func (s *CommandService) perIDError(err error, used ComponentVersion, id int, se
 }
 
 // Duplicate copies the commands with the given IDs. It needs Centreon 26.10 or
-// later; on an older server, or with no IDs, it returns an error before sending
-// anything (the former wraps ErrRequiresNewerCentreon).
+// later. On an older server it returns an error wrapping ErrRequiresNewerCentreon
+// before any request to the commands routes; with no IDs it returns an error
+// before sending any request.
 //
 // The server answers HTTP 200 with one entry per outcome, and Duplicate always
 // returns all of them. When any entry is not a copy, the error is a

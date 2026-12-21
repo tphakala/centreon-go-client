@@ -1196,7 +1196,8 @@ func TestIntegration_CommandCreate(t *testing.T) {
 		t.Errorf("Get CommandLine = %q, want %q", got.CommandLine, itCommandLine)
 	}
 
-	// A comment is a 26.10 field: the refusal sends nothing, so it leaves no state.
+	// A comment is a 26.10 field: the refusal sends no create request, so it
+	// leaves no state.
 	_, err = client.Commands.Create(t.Context(), CreateCommandRequest{
 		Name: itCommandName + "-comment", Type: itCommandType, CommandLine: itCommandLine, Comment: "x",
 	})
@@ -1329,9 +1330,9 @@ func createITCommand(t *testing.T, client *Client, connectorID int) int {
 }
 
 // TestIntegration_CommandWriteRoutes exercises Update, Delete and Duplicate. A
-// server older than 26.10 must refuse all three before sending. On 26.10 the
-// test creates a command under a per-run token, and removes it and every copy
-// whose name carries the token.
+// server older than 26.10 must refuse all three before their request is sent.
+// On 26.10 the test creates a command under a per-run token, and removes it and
+// every copy whose name carries the token.
 func TestIntegration_CommandWriteRoutes(t *testing.T) {
 	client := newIntegrationClient(t)
 	ctx := t.Context()

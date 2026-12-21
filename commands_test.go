@@ -429,7 +429,7 @@ func TestCommandService_Create(t *testing.T) {
 			check:    checkConnectorID(46, 3),
 		},
 		{
-			name:  "25.10 refuses a comment before sending",
+			name:  "25.10 refuses a comment without a POST",
 			major: "25", minor: "10",
 			req:       CreateCommandRequest{Name: "go-check", Type: CommandTypeCheck, CommandLine: "/check", Comment: "c"},
 			wantErr:   true,
