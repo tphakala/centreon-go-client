@@ -2131,3 +2131,80 @@ func TestIntegration_ResourceNotFound_NotRoute(t *testing.T) {
 	}
 	t.Logf("resource 404 correctly not classified as a routing 404: %v", apiErr.Message)
 }
+
+// TestIntegration_CollectionsAllPages drains Commands.All and Connectors.All
+// over several small pages and compares the row count with the server's total.
+// It checks the real wire shape (on 26.10 the view and its next link, on older
+// versions the legacy meta), so a server change that makes the client read a
+// non-last page as the last one shows up as missing rows. It does not
+// reproduce #137: the live server serves the page size it is asked for.
+func TestIntegration_CollectionsAllPages(t *testing.T) {
+	client := newIntegrationClient(t)
+	ctx := t.Context()
+
+	type collection struct {
+		name  string
+		total func() (int, error)
+		count func() (int, error)
+	}
+	collections := []collection{
+		{
+			name: "Commands",
+			total: func() (int, error) {
+				resp, err := client.Commands.List(ctx, WithLimit(1))
+				if err != nil {
+					return 0, err
+				}
+				return resp.Meta.Total, nil
+			},
+			count: func() (int, error) {
+				ids := map[int]bool{}
+				for cmd, err := range client.Commands.All(ctx, WithLimit(2)) {
+					if err != nil {
+						return 0, err
+					}
+					ids[cmd.ID] = true
+				}
+				return len(ids), nil
+			},
+		},
+		{
+			name: "Connectors",
+			total: func() (int, error) {
+				resp, err := client.Connectors.List(ctx, WithLimit(1))
+				if err != nil {
+					return 0, err
+				}
+				return resp.Meta.Total, nil
+			},
+			count: func() (int, error) {
+				ids := map[int]bool{}
+				for conn, err := range client.Connectors.All(ctx, WithLimit(2)) {
+					if err != nil {
+						return 0, err
+					}
+					ids[conn.ID] = true
+				}
+				return len(ids), nil
+			},
+		},
+	}
+	for _, col := range collections {
+		t.Run(col.name, func(t *testing.T) {
+			total, err := col.total()
+			if err != nil {
+				t.Fatalf("List: %v", err)
+			}
+			if total < 3 {
+				t.Skipf("total %d is too small to span pages of 2", total)
+			}
+			got, err := col.count()
+			if err != nil {
+				t.Fatalf("All: %v", err)
+			}
+			if got != total {
+				t.Errorf("All returned %d distinct rows, want the total %d", got, total)
+			}
+		})
+	}
+}

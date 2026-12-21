@@ -150,12 +150,35 @@ func (c *Client) list(ctx context.Context, path string, opts []ListOption, resul
 	return c.get(ctx, fullPath, result)
 }
 
+// nextPage is what one list response says about the page after it.
+type nextPage uint8
+
+const (
+	// nextPageUnknown means the response carries no signal: legacy endpoints,
+	// Centreon before 26.10, and a 26.10 body without a view.
+	nextPageUnknown nextPage = iota
+	// nextPageLinked means the 26.10 view links a next page.
+	nextPageLinked
+	// nextPageNone means the 26.10 view is present and links no next page.
+	nextPageNone
+)
+
 // isLastPage determines whether the current page is the final one. An empty
-// page is always the last, whatever meta.total says, so a server that reports
-// a large total with empty results cannot keep the iterator paging.
-func isLastPage(page, userLimit int, meta Meta, resultCount int) bool {
+// page is always the last, whatever meta.total or the next-page link say, so a
+// server that reports a large total or a next link with empty results cannot
+// keep the iterator paging. Then the response's own next-page link decides when
+// it has one; without it the page size (userLimit, then meta.limit, then the
+// result count) is compared with meta.total.
+func isLastPage(page, userLimit int, meta Meta, resultCount int, next nextPage) bool {
 	if resultCount == 0 {
 		return true
+	}
+	switch next {
+	case nextPageLinked:
+		return false
+	case nextPageNone:
+		return true
+	case nextPageUnknown:
 	}
 	pageSize := userLimit
 	if pageSize <= 0 {
@@ -176,6 +199,19 @@ func all[T any](
 	list func(context.Context, ...ListOption) (*ListResponse[T], error),
 	opts []ListOption,
 ) iter.Seq2[*T, error] {
+	return allPages(ctx, func(ctx context.Context, opts []ListOption) (*ListResponse[T], nextPage, error) {
+		resp, err := list(ctx, opts...)
+		return resp, nextPageUnknown, err
+	}, opts)
+}
+
+// allPages is the paging loop behind all. fetch returns one page and what that
+// response says about the next one.
+func allPages[T any](
+	ctx context.Context,
+	fetch func(context.Context, []ListOption) (*ListResponse[T], nextPage, error),
+	opts []ListOption,
+) iter.Seq2[*T, error] {
 	return func(yield func(*T, error) bool) {
 		page := 1
 		userLimit := applyOptions(opts).Limit
@@ -185,7 +221,7 @@ func all[T any](
 			pageOpts = append(pageOpts, opts...)
 			pageOpts = append(pageOpts, WithPage(page))
 
-			resp, err := list(ctx, pageOpts...)
+			resp, next, err := fetch(ctx, pageOpts)
 			if err != nil {
 				yield(nil, err)
 				return
@@ -197,7 +233,7 @@ func all[T any](
 				}
 			}
 
-			if isLastPage(page, userLimit, resp.Meta, len(resp.Result)) {
+			if isLastPage(page, userLimit, resp.Meta, len(resp.Result), next) {
 				return
 			}
 			page++
