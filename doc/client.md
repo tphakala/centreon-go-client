@@ -75,6 +75,12 @@ if errors.Is(err, centreon.ErrUnsupportedListOption) {
 if centreon.IsRouteNotFound(err) {
 	fmt.Println("not available on this Centreon version")
 }
+
+// The call was refused before sending because the Centreon is too old for it,
+// for example Commands.Update on a version before 26.10.
+if errors.Is(err, centreon.ErrRequiresNewerCentreon) {
+	fmt.Println("upgrade Centreon to use this")
+}
 ```
 
 Centreon answers 404 both for a missing resource and for a missing endpoint. `IsRouteNotFound` is true only for a missing endpoint.
@@ -90,7 +96,7 @@ if err == nil && versions.AtLeast(25, 10) {
 }
 ```
 
-The commands and connectors endpoints changed in Centreon 26.10, so the client reads the version itself before using them. It requests `GET /platform/versions` once and caches the result, and a successful `Platform.Versions` call fills the cache too. A failed request for the version is not cached. A commands or connectors response in the wrong format for the cached version, a routing 404 from `Get`, and a 400 from `Create` each drop it, so the next call requests it again.
+The commands and connectors endpoints changed in Centreon 26.10, so the client reads the version itself before using them. It requests `GET /platform/versions` once and caches the result, and a successful `Platform.Versions` call fills the cache too. A failed request for the version is not cached. A commands or connectors response in the wrong format for the cached version, a routing 404 from `Get`, `Update`, `Delete` or `Duplicate`, and a 400 from `Create` each drop it, so the next call requests it again. Before refusing an operation that needs a newer Centreon, the client requests the version again, so a server upgraded under a running client is not refused from the old value.
 
 Use `AtLeast` rather than comparing the version fields yourself. They are strings, and `"9"` sorts after `"10"`. An unknown version counts as too old.
 

@@ -62,6 +62,14 @@ func (e *APIError) IsRouteNotFound() bool {
 // doc/querying.md for the supported subset.
 var ErrUnsupportedListOption = errors.New("centreon: list option not supported by this endpoint")
 
+// ErrRequiresNewerCentreon is wrapped by the error a method returns, before
+// sending anything, when the connected Centreon is too old for the operation or
+// for a field the request sets. For example CommandService.Update, Delete and
+// Duplicate need Centreon 26.10 or later, and so does a non-empty
+// CreateCommandRequest.Comment. The message names the operation, the version it
+// needs and the version detected. Test for it with errors.Is.
+var ErrRequiresNewerCentreon = errors.New("centreon: operation needs a newer Centreon version")
+
 // NotFoundError indicates a resource was not found via filtered list lookup.
 type NotFoundError struct {
 	Resource string

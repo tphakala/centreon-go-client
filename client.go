@@ -24,6 +24,11 @@ const (
 	// its JSON-LD form, which carries totalItems.
 	acceptJSON   = "application/json"
 	acceptJSONLD = "application/ld+json"
+
+	// contentTypeMergePatch is the media type of a JSON merge patch (RFC 7386).
+	// Centreon 26.10 answers a command PATCH sent as application/json with 415
+	// (checked live on 26.10.2).
+	contentTypeMergePatch = "application/merge-patch+json"
 )
 
 // Client is a Centreon Web REST API client.
@@ -550,6 +555,17 @@ func (c *Client) put(ctx context.Context, path string, body any) error {
 
 func (c *Client) patch(ctx context.Context, path string, body any) error {
 	return c.do(ctx, http.MethodPatch, path, body, nil)
+}
+
+// mergePatch sends body as a JSON merge patch (RFC 7386) and decodes the
+// response into result. It goes through do, so the 401 retry, logging and URL
+// redaction are those of every other request.
+func (c *Client) mergePatch(ctx context.Context, path string, body, result any) error {
+	data, err := json.Marshal(body)
+	if err != nil {
+		return fmt.Errorf("centreon: marshal request body: %w", err)
+	}
+	return c.do(ctx, http.MethodPatch, path, &rawBody{contentType: contentTypeMergePatch, data: data}, result)
 }
 
 func (c *Client) delete(ctx context.Context, path string) error {

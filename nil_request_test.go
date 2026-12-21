@@ -51,6 +51,10 @@ func TestNilRequestGuards(t *testing.T) {
 		{"Authentication.UpdateWebSSO", func(ctx context.Context) error {
 			return c.Authentication.UpdateWebSSO(ctx, nil)
 		}},
+		{"Commands.Update", func(ctx context.Context) error {
+			_, err := c.Commands.Update(ctx, 1, nil)
+			return err
+		}},
 		{"CurrentUser.UpdateParameters", func(ctx context.Context) error {
 			return c.CurrentUser.UpdateParameters(ctx, nil)
 		}},
