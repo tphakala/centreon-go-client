@@ -600,9 +600,9 @@ func TestServiceService_DeleteMany(t *testing.T) {
 	t.Run("partial failure returns every result and a BulkError", func(t *testing.T) {
 		mux, c := newTestMux(t)
 		serveBulk(t, mux, path, `{"ids":[5,6,9999]}`,
-			`{"results":[{"href":"http:\/\/localhost:8088\/centreon\/main.php?p=60201&o=w&service_id=5","status":204,"message":null},`+
-				`{"href":"http:\/\/localhost:8088\/centreon\/main.php?p=60201&o=w&service_id=6","status":204,"message":null},`+
-				`{"href":"http:\/\/localhost:8088\/centreon\/main.php?p=60201&o=w&service_id=9999","status":404,"message":"Service not found"}]}`)
+			`{"results":[{"href":"https:\/\/centreon.example.com\/centreon\/main.php?p=60201&o=w&service_id=5","status":204,"message":null},`+
+				`{"href":"https:\/\/centreon.example.com\/centreon\/main.php?p=60201&o=w&service_id=6","status":204,"message":null},`+
+				`{"href":"https:\/\/centreon.example.com\/centreon\/main.php?p=60201&o=w&service_id=9999","status":404,"message":"Service not found"}]}`)
 
 		results, err := c.Services.DeleteMany(t.Context(), 5, 6, 9999)
 		bulkErr, ok := errors.AsType[*BulkError](err)
