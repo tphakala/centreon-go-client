@@ -71,7 +71,7 @@ err = client.MonitoringServers.GenerateAndReloadAll(ctx)         // all pollers
 
 ## Bulk operations
 
-`Services.DeleteMany`, `HostGroups.DeleteMany`, `HostGroups.Duplicate` and `Commands.Duplicate` act on several objects in one request. The server answers HTTP 200 with one entry per object, so a failure in one entry does not fail the call. Each method returns one `BulkResult` per entry, in the order the server sent them, and a `*BulkError` when any entry was not successful. A nil error means every entry succeeded. `Status` is the entry's own HTTP status, and `OK` reports whether it is 2xx.
+`Services.DeleteMany`, `HostGroups.DeleteMany`, `HostGroups.Duplicate` and `Commands.Duplicate` act on several objects in one request. The server answers HTTP 200 with one entry per outcome, so a failure in one entry does not fail the call. Each method returns one `BulkResult` per entry, in the order the server sent them, and a `*BulkError` when any entry was not successful. A nil error means every entry succeeded. `Status` is the entry's own HTTP status, and `OK` reports whether it is 2xx.
 
 ```go
 results, err := client.Services.DeleteMany(ctx, 41, 42, 43)
@@ -87,7 +87,7 @@ _ = results // every entry, including the failed ones
 
 `ID` is the object the entry's `Href` names. For `Services.DeleteMany`, `HostGroups.DeleteMany` and `HostGroups.Duplicate` that is the object you asked about, so you can match a result to your input. For `Commands.Duplicate` it is the new copy, and 0 for an entry that is not a copy. An entry whose `Href` carries no ID has ID 0.
 
-An empty ID list, and a `HostGroups.Duplicate` count below 1, return an error before any request is sent, because the server answers those with a success that does nothing. A 404 entry in a delete means the object does not exist, which includes one an earlier call already deleted, so repeating a `DeleteMany` fails.
+An empty ID list, and a `HostGroups.Duplicate` count below 1, return an error before any request is sent. A 404 entry in a delete means the object does not exist, which includes one an earlier call already deleted, so repeating a `DeleteMany` fails.
 
 `HostGroups.Duplicate(ctx, ids, count)` makes `count` copies of each group. The response does not return the copies' IDs. On Centreon 25.10.20 a copy is named `<name>_<n>` with the smallest free `n` from 1, and keeps the alias and the host links, so list by name to find the copies:
 
@@ -98,7 +98,7 @@ copies, err := client.HostGroups.List(ctx, centreon.WithSearch(centreon.Lk("name
 
 Calling it again makes further copies.
 
-These calls were tested on Centreon 25.10 and 26.10.
+The bulk and deploy calls on services and host groups were checked on Centreon 25.10.20. `Commands.Duplicate` needs Centreon 26.10 or later.
 
 ### Deploying services
 
