@@ -104,10 +104,11 @@ func (s *HostGroupService) DeleteMany(ctx context.Context, ids ...int) ([]BulkRe
 //
 // Checked live on Centreon 25.10.20: a copy is named "<name>_<n>" with the
 // smallest n from 1 that is not taken, and keeps the source's alias and host
-// links; list the groups by name to find the copies. Calling Duplicate again
-// makes further copies. The server copies one group at a time with no
-// transaction (DuplicateHostGroups.php:61-111 in Centreon 25.10.20), so an entry
-// that fails may leave some of its copies behind.
+// links. To find the copies one call made, compare the groups listed before
+// and after it; a search on the name also returns earlier copies. Calling
+// Duplicate again makes further copies. The server copies one group at a time
+// with no transaction (DuplicateHostGroups.php:61-111 in Centreon 25.10.20), so
+// an entry that fails may leave some of its copies behind.
 func (s *HostGroupService) Duplicate(ctx context.Context, ids []int, count int) ([]BulkResult, error) {
 	if len(ids) == 0 {
 		return nil, errors.New("centreon: no host group IDs to duplicate")

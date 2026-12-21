@@ -25,6 +25,22 @@ func requireBulkRoutes(t *testing.T, client *Client) {
 	}
 }
 
+// bulkMissingID is an ID the bulk tests send expecting a 404 entry.
+const bulkMissingID = 999999999
+
+// requireAbsent fails the test, before it changes anything, unless get answers
+// a resource 404 for id. The bulk tests send bulkMissingID expecting a 404
+// entry, so on a server that holds that ID the call would delete or copy a
+// real object.
+func requireAbsent(t *testing.T, what string, id int, get func(context.Context, int) error) {
+	t.Helper()
+	err := get(t.Context(), id)
+	if apiErr, ok := errors.AsType[*APIError](err); ok && apiErr.HTTPStatus == http.StatusNotFound && !apiErr.IsRouteNotFound() {
+		return
+	}
+	t.Fatalf("%s %d must not exist on the test server, Get returned %v", what, id, err)
+}
+
 // cleanupContext returns a context that outlives the test, because t.Context()
 // is cancelled before cleanups run.
 func cleanupContext(t *testing.T) (context.Context, context.CancelFunc) {
@@ -38,6 +54,10 @@ func cleanupContext(t *testing.T) (context.Context, context.CancelFunc) {
 func TestIntegration_ServiceDeployAndDeleteMany(t *testing.T) {
 	client := newIntegrationClient(t)
 	requireBulkRoutes(t, client)
+	requireAbsent(t, "service", bulkMissingID, func(ctx context.Context, id int) error {
+		_, err := client.Services.Get(ctx, id)
+		return err
+	})
 	ctx := t.Context()
 	token := fmt.Sprintf("go-it-deploy-%d", time.Now().UnixNano())
 	pollerID := defaultMonitoringServerID(t, client)
@@ -110,8 +130,7 @@ func TestIntegration_ServiceDeployAndDeleteMany(t *testing.T) {
 		t.Fatalf("second Deploy = %+v, %v; want nil, nil", again, err)
 	}
 
-	const missingID = 999999999
-	results, err := client.Services.DeleteMany(ctx, svc.ID, missingID)
+	results, err := client.Services.DeleteMany(ctx, svc.ID, bulkMissingID)
 	bulkErr, ok := errors.AsType[*BulkError](err)
 	if !ok {
 		t.Fatalf("DeleteMany error = %v, want *BulkError", err)
@@ -122,7 +141,7 @@ func TestIntegration_ServiceDeployAndDeleteMany(t *testing.T) {
 	}
 	wantInt(t, "results[0].ID", results[0].ID, svc.ID)
 	wantBool(t, "results[0].OK()", results[0].OK(), true)
-	wantInt(t, "results[1].ID", results[1].ID, missingID)
+	wantInt(t, "results[1].ID", results[1].ID, bulkMissingID)
 	wantInt(t, "results[1].Status", results[1].Status, http.StatusNotFound)
 }
 
@@ -132,6 +151,10 @@ func TestIntegration_ServiceDeployAndDeleteMany(t *testing.T) {
 func TestIntegration_HostGroupDuplicateAndDeleteMany(t *testing.T) {
 	client := newIntegrationClient(t)
 	requireBulkRoutes(t, client)
+	requireAbsent(t, "host group", bulkMissingID, func(ctx context.Context, id int) error {
+		_, err := client.HostGroups.Get(ctx, id)
+		return err
+	})
 	ctx := t.Context()
 	token := fmt.Sprintf("go-it-hg-%d", time.Now().UnixNano())
 
@@ -162,8 +185,7 @@ func TestIntegration_HostGroupDuplicateAndDeleteMany(t *testing.T) {
 		}
 	})
 
-	const missingID = 999999999
-	results, err := client.HostGroups.Duplicate(ctx, []int{hgID, missingID}, 2)
+	results, err := client.HostGroups.Duplicate(ctx, []int{hgID, bulkMissingID}, 2)
 	bulkErr, ok := errors.AsType[*BulkError](err)
 	if !ok {
 		t.Fatalf("Duplicate error = %v, want *BulkError", err)
@@ -174,7 +196,7 @@ func TestIntegration_HostGroupDuplicateAndDeleteMany(t *testing.T) {
 	}
 	wantInt(t, "results[0].ID", results[0].ID, hgID)
 	wantBool(t, "results[0].OK()", results[0].OK(), true)
-	wantInt(t, "results[1].ID", results[1].ID, missingID)
+	wantInt(t, "results[1].ID", results[1].ID, bulkMissingID)
 	wantInt(t, "results[1].Status", results[1].Status, http.StatusNotFound)
 
 	copies := listByName(ctx, token+"_%")

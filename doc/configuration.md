@@ -89,14 +89,7 @@ _ = results // every entry, including the failed ones
 
 An empty ID list, and a `HostGroups.Duplicate` count below 1, return an error before any request is sent. A 404 entry in a delete means the object does not exist, which includes one an earlier call already deleted, so repeating a `DeleteMany` fails.
 
-`HostGroups.Duplicate(ctx, ids, count)` makes `count` copies of each group. The response does not return the copies' IDs. On Centreon 25.10.20 a copy is named `<name>_<n>` with the smallest free `n` from 1, and keeps the alias and the host links, so list by name to find the copies:
-
-```go
-_, err := client.HostGroups.Duplicate(ctx, []int{groupID}, 2)
-copies, err := client.HostGroups.List(ctx, centreon.WithSearch(centreon.Lk("name", "linux-servers_%")))
-```
-
-Calling it again makes further copies.
+`HostGroups.Duplicate(ctx, ids, count)` makes `count` copies of each group. The response does not return the copies' IDs. On Centreon 25.10.20 a copy is named `<name>_<n>` with the smallest free `n` from 1, and keeps the alias and the host links. To find the copies one call made, compare the groups `HostGroups.All` yields before the call with those it yields after: a search on the name also returns copies an earlier call made, and in an `Lk` pattern `_` matches any character. Calling `Duplicate` again makes further copies.
 
 The bulk and deploy calls on services and host groups were checked on Centreon 25.10.20 and 26.10.2. `Commands.Duplicate` needs Centreon 26.10 or later.
 
