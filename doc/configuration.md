@@ -98,7 +98,7 @@ copies, err := client.HostGroups.List(ctx, centreon.WithSearch(centreon.Lk("name
 
 Calling it again makes further copies.
 
-The bulk and deploy calls on services and host groups were checked on Centreon 25.10.20. `Commands.Duplicate` needs Centreon 26.10 or later.
+The bulk and deploy calls on services and host groups were checked on Centreon 25.10.20 and 26.10.2. `Commands.Duplicate` needs Centreon 26.10 or later.
 
 ### Deploying services
 
