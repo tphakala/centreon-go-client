@@ -18,10 +18,10 @@ import (
 // itemsPerPage instead of page and limit, name[eq] and name[lk] instead of the
 // search JSON, and sort[field]=DIR instead of sort_by. They answer with a bare
 // array, or with a JSON-LD {member, totalItems, view} object when asked for
-// application/ld+json (All follows the view's next link), and they silently ignore any query key they do not
-// know. The code in this file translates ListOptions into that format, and
-// refuses an option it cannot translate exactly instead of letting the server
-// ignore it and return every row.
+// application/ld+json (All follows the view's next link), and they silently
+// ignore any query key they do not know. The code in this file translates
+// ListOptions into that format, and refuses an option it cannot translate
+// exactly instead of letting the server ignore it and return every row.
 
 // filterStyle is how a field's conditions are written in the query string.
 type filterStyle int
@@ -91,6 +91,18 @@ type apiPlatformCollection[T any] struct {
 // and the whole view is absent when a page-only request fits one page.
 type partialCollectionView struct {
 	Next string `json:"next"`
+}
+
+// nextPage is the paging signal of the view; a nil view gives no signal.
+func (v *partialCollectionView) nextPage() nextPage {
+	switch {
+	case v == nil:
+		return nextPageUnknown
+	case v.Next != "":
+		return nextPageLinked
+	default:
+		return nextPageNone
+	}
 }
 
 func (s *collectionSpec) unsupported(format string, args ...any) error {
@@ -326,18 +338,10 @@ func listCollectionPage[T any](
 			"centreon: decode response: %s list has no JSON-LD member array (unexpected response shape for the detected Centreon version)",
 			spec.resource)
 	}
-	next := nextPageUnknown
-	switch {
-	case coll.View == nil:
-	case coll.View.Next != "":
-		next = nextPageLinked
-	default:
-		next = nextPageNone
-	}
 	return &ListResponse[T]{
 		Result: *coll.Member,
 		Meta:   Meta{Page: max(o.Page, 1), Limit: max(o.Limit, 0), Total: coll.TotalItems},
-	}, next, nil
+	}, coll.View.nextPage(), nil
 }
 
 // legacyList is the list request of Centreon before 26.10. A body in the other
