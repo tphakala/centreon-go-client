@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"net/http"
 	"net/url"
@@ -16,11 +17,11 @@ import (
 // /configuration/connectors as API Platform collections. They take page and
 // itemsPerPage instead of page and limit, name[eq] and name[lk] instead of the
 // search JSON, and sort[field]=DIR instead of sort_by. They answer with a bare
-// array, or with a JSON-LD {member, totalItems} object when asked for
-// application/ld+json, and they silently ignore any query key they do not
-// know. The code in this file translates ListOptions into that format, and
-// refuses an option it cannot translate exactly instead of letting the server
-// ignore it and return every row.
+// array, or with a JSON-LD {member, totalItems, view} object when asked for
+// application/ld+json (All follows the view's next link), and they silently
+// ignore any query key they do not know. The code in this file translates
+// ListOptions into that format, and refuses an option it cannot translate
+// exactly instead of letting the server ignore it and return every row.
 
 // filterStyle is how a field's conditions are written in the query string.
 type filterStyle int
@@ -80,8 +81,28 @@ var connectorsCollection = &collectionSpec{
 // pointer so a body in another format (which decodes without error but has no
 // member key) is told apart from an empty page.
 type apiPlatformCollection[T any] struct {
-	Member     *[]T `json:"member"`
-	TotalItems int  `json:"totalItems"`
+	Member     *[]T                   `json:"member"`
+	TotalItems int                    `json:"totalItems"`
+	View       *partialCollectionView `json:"view"`
+}
+
+// partialCollectionView is the view object of a paged JSON-LD collection. Its
+// next link is present on every page before the last (checked live on 26.10.2),
+// and the whole view is absent when a page-only request fits one page.
+type partialCollectionView struct {
+	Next string `json:"next"`
+}
+
+// nextPage is the paging signal of the view; a nil view gives no signal.
+func (v *partialCollectionView) nextPage() nextPage {
+	switch {
+	case v == nil:
+		return nextPageUnknown
+	case v.Next != "":
+		return nextPageLinked
+	default:
+		return nextPageNone
+	}
 }
 
 func (s *collectionSpec) unsupported(format string, args ...any) error {
@@ -265,18 +286,41 @@ func encodeCommandType(v any) (string, error) {
 func listCollection[T any](
 	ctx context.Context, c *Client, path string, spec *collectionSpec, opts []ListOption,
 ) (*ListResponse[T], error) {
+	resp, _, err := listCollectionPage[T](ctx, c, path, spec, opts)
+	return resp, err
+}
+
+// allCollection iterates a collection like all, but on Centreon 26.10 it asks
+// for another page while the response's view links one and fewer rows than a
+// positive total have arrived, so a server that serves fewer rows than
+// WithLimit asked for does not end it early.
+func allCollection[T any](
+	ctx context.Context, c *Client, path string, spec *collectionSpec, opts []ListOption,
+) iter.Seq2[*T, error] {
+	return allPages(ctx, func(ctx context.Context, opts []ListOption) (*ListResponse[T], nextPage, error) {
+		return listCollectionPage[T](ctx, c, path, spec, opts)
+	}, opts)
+}
+
+// listCollectionPage is listCollection plus what the response says about the
+// next page. Only a 26.10 body can say anything; every other result is
+// nextPageUnknown.
+func listCollectionPage[T any](
+	ctx context.Context, c *Client, path string, spec *collectionSpec, opts []ListOption,
+) (*ListResponse[T], nextPage, error) {
 	used, modern, err := c.apiPlatformCollections(ctx)
 	if err != nil {
-		return &ListResponse[T]{}, err
+		return &ListResponse[T]{}, nextPageUnknown, err
 	}
 	if !modern {
-		return legacyList[T](ctx, c, path, used, opts)
+		resp, err := legacyList[T](ctx, c, path, used, opts)
+		return resp, nextPageUnknown, err
 	}
 
 	o := applyOptions(opts)
 	q, err := spec.query(o)
 	if err != nil {
-		return &ListResponse[T]{}, err
+		return &ListResponse[T]{}, nextPageUnknown, err
 	}
 	fullPath := path
 	if encoded := q.Encode(); encoded != "" {
@@ -287,18 +331,18 @@ func listCollection[T any](
 		if isShapeMismatch(err) {
 			c.forgetServerVersion(used)
 		}
-		return &ListResponse[T]{}, err
+		return &ListResponse[T]{}, nextPageUnknown, err
 	}
 	if coll.Member == nil {
 		c.forgetServerVersion(used)
-		return &ListResponse[T]{}, fmt.Errorf(
+		return &ListResponse[T]{}, nextPageUnknown, fmt.Errorf(
 			"centreon: decode response: %s list has no JSON-LD member array (unexpected response shape for the detected Centreon version)",
 			spec.resource)
 	}
 	return &ListResponse[T]{
 		Result: *coll.Member,
 		Meta:   Meta{Page: max(o.Page, 1), Limit: max(o.Limit, 0), Total: coll.TotalItems},
-	}, nil
+	}, coll.View.nextPage(), nil
 }
 
 // legacyList is the list request of Centreon before 26.10. A body in the other

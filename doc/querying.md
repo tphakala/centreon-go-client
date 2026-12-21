@@ -103,4 +103,4 @@ Combine filters with `And`, with at most one `Eq` or `In` per field (they share 
 
 `Lk` must be a pattern that starts and ends with `%`, such as `%ping%`. Centreon 26.10 wraps every value in `%` itself, while 25.10 uses the value as given, so a pattern without the wrapping would match different rows on the two versions. The `%` signs are real wildcards on both.
 
-The same calls work on Centreon 25.10 and earlier, where they are sent as a regular search. On 26.10, `Meta.Limit` is the value given to `WithLimit` when it is positive, and 0 otherwise.
+The same calls work on Centreon 25.10 and earlier, where they are sent as a regular search. On 26.10, `Meta.Limit` is the value given to `WithLimit` when it is positive, and 0 otherwise. On 26.10, `All` keeps asking for the next page while the server's response links one and fewer rows than a positive total have arrived, instead of computing the page count from that value, so a server that serves fewer rows per page than `WithLimit` asks for does not end it early.

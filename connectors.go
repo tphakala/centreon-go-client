@@ -42,8 +42,11 @@ type ConnectorService struct {
 // one Lk per field, and has no sort. Anything else returns an error wrapping
 // ErrUnsupportedListOption before a request is sent, because the server would
 // otherwise ignore it and return every connector. On 26.10 Meta.Limit is the
-// WithLimit value when it is positive, and 0 otherwise. See "Commands and
-// connectors on Centreon 26.10" in doc/querying.md.
+// WithLimit value when it is positive, and 0 otherwise. On 26.10, All keeps
+// asking for the next page while the response links one and fewer rows than
+// a positive Meta.Total have arrived, instead of computing the page count from
+// the WithLimit value. See "Commands and connectors on Centreon 26.10" in
+// doc/querying.md.
 func (s *ConnectorService) List(ctx context.Context, opts ...ListOption) (*ListResponse[Connector], error) {
 	return listCollection[Connector](ctx, s.client, "/configuration/connectors", connectorsCollection, opts)
 }
@@ -56,5 +59,5 @@ func (s *ConnectorService) Get(ctx context.Context, id int) (*Connector, error) 
 
 // All returns an iterator over all connectors.
 func (s *ConnectorService) All(ctx context.Context, opts ...ListOption) iter.Seq2[*Connector, error] {
-	return all(ctx, s.List, opts)
+	return allCollection[Connector](ctx, s.client, "/configuration/connectors", connectorsCollection, opts)
 }

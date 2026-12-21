@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -143,35 +145,217 @@ func TestCommandService_List_APIPlatform(t *testing.T) {
 	})
 }
 
-func TestCommandService_All_APIPlatform(t *testing.T) {
-	mux, c := newTestMux(t)
-	serveVersion(t, mux, "26", "10")
-
-	var hits atomic.Int32
-	mux.HandleFunc("GET /centreon/api/latest/configuration/commands", func(w http.ResponseWriter, r *http.Request) {
-		hits.Add(1)
-		switch r.URL.Query().Get("page") {
-		case "1":
-			writeJSON(w, http.StatusOK, ldCollection(4, ldCommand(1, "a"), ldCommand(2, "b")))
-		case "2":
-			writeJSON(w, http.StatusOK, ldCollection(4, ldCommand(3, "c"), ldCommand(4, "d")))
-		default:
-			writeJSON(w, http.StatusOK, ldCollection(4))
-		}
-	})
-
-	var ids []int
-	for cmd, err := range c.Commands.All(t.Context(), WithLimit(2)) {
-		if err != nil {
-			t.Fatalf("All: %v", err)
-		}
-		ids = append(ids, cmd.ID)
+// ldView is the 26.10 PartialCollectionView of page out of last pages, as the
+// server sends it: first and last only when there is more than one page,
+// previous after the first page, next before the last.
+func ldView(path string, page, last int) map[string]any {
+	iri := func(p int) string { return fmt.Sprintf("/centreon/api/latest%s?itemsPerPage=2&page=%d", path, p) }
+	view := map[string]any{"@id": iri(page), "@type": "PartialCollectionView"}
+	if last > 1 {
+		view["first"] = iri(1)
+		view["last"] = iri(last)
 	}
-	if !slices.Equal(ids, []int{1, 2, 3, 4}) {
-		t.Errorf("ids = %v, want [1 2 3 4]", ids)
+	if page > 1 {
+		view["previous"] = iri(page - 1)
 	}
-	if got := hits.Load(); got != 2 {
-		t.Errorf("data requests = %d, want 2", got)
+	if page < last {
+		view["next"] = iri(page + 1)
+	}
+	return view
+}
+
+// withView returns body with its view set, or unchanged when view is nil.
+func withView(body, view map[string]any) map[string]any {
+	if view != nil {
+		body["view"] = view
+	}
+	return body
+}
+
+const commandsPath = "/configuration/commands"
+
+// allPagingCase is one server behaviour for the Commands.All paging test.
+type allPagingCase struct {
+	name         string
+	major, minor string
+	opts         []ListOption
+	wantLimit    string // itemsPerPage (limit on 25.10) the client must send, "" when none
+	pages        map[int]map[string]any
+	ignoresPage  bool // the server answers every request with pages[1]
+	wantIDs      []int
+	wantCalls    int
+}
+
+func allPagingCases() []allPagingCase {
+	cmds := func(ids ...int) []map[string]any {
+		out := make([]map[string]any, 0, len(ids))
+		for _, id := range ids {
+			out = append(out, ldCommand(id, fmt.Sprintf("cmd%d", id)))
+		}
+		return out
+	}
+	// legacyPage is a 25.10 page of a collection with meta.limit 2 and total 4.
+	legacyPage := func(ids ...int) map[string]any {
+		result := make([]map[string]any, 0, len(ids))
+		for _, id := range ids {
+			result = append(result, map[string]any{"id": id, "name": fmt.Sprintf("cmd%d", id), "type": 2})
+		}
+		return map[string]any{"result": result, "meta": map[string]any{"page": 1, "limit": 2, "total": 4}}
+	}
+
+	return []allPagingCase{
+		{
+			name: "26.10 server serves fewer rows than WithLimit", major: "26", minor: "10",
+			opts: []ListOption{WithLimit(100)}, wantLimit: "100",
+			pages: map[int]map[string]any{
+				1: withView(ldCollection(5, cmds(1, 2)...), ldView(commandsPath, 1, 3)),
+				2: withView(ldCollection(5, cmds(3, 4)...), ldView(commandsPath, 2, 3)),
+				3: withView(ldCollection(5, cmds(5)...), ldView(commandsPath, 3, 3)),
+			},
+			wantIDs: []int{1, 2, 3, 4, 5}, wantCalls: 3,
+		},
+		{
+			name: "26.10 full last page without next stops", major: "26", minor: "10",
+			opts: []ListOption{WithLimit(100)}, wantLimit: "100",
+			pages: map[int]map[string]any{
+				1: withView(ldCollection(4, cmds(1, 2)...), ldView(commandsPath, 1, 2)),
+				2: withView(ldCollection(4, cmds(3, 4)...), ldView(commandsPath, 2, 2)),
+			},
+			wantIDs: []int{1, 2, 3, 4}, wantCalls: 2,
+		},
+		{
+			name: "26.10 view without next stops before the total is reached", major: "26", minor: "10",
+			opts: []ListOption{WithLimit(2)}, wantLimit: "2",
+			pages: map[int]map[string]any{
+				1: withView(ldCollection(5, cmds(1, 2)...), ldView(commandsPath, 1, 1)),
+			},
+			wantIDs: []int{1, 2}, wantCalls: 1,
+		},
+		{
+			name: "26.10 single page with a bare view", major: "26", minor: "10",
+			opts: []ListOption{WithLimit(10)}, wantLimit: "10",
+			pages: map[int]map[string]any{
+				1: withView(ldCollection(3, cmds(1, 2, 3)...), ldView(commandsPath, 1, 1)),
+			},
+			wantIDs: []int{1, 2, 3}, wantCalls: 1,
+		},
+		{
+			name: "26.10 no view, whole collection", major: "26", minor: "10",
+			pages: map[int]map[string]any{
+				1: ldCollection(3, cmds(1, 2, 3)...),
+			},
+			wantIDs: []int{1, 2, 3}, wantCalls: 1,
+		},
+		{
+			name: "26.10 no view falls back to the total rule", major: "26", minor: "10",
+			pages: map[int]map[string]any{
+				1: ldCollection(5, cmds(1, 2, 3)...),
+				2: ldCollection(5, cmds(4, 5)...),
+				3: ldCollection(5, cmds()...),
+			},
+			wantIDs: []int{1, 2, 3, 4, 5}, wantCalls: 3,
+		},
+		{
+			name: "26.10 server ignoring page stops once the total is received", major: "26", minor: "10",
+			opts: []ListOption{WithLimit(2)}, wantLimit: "2", ignoresPage: true,
+			pages: map[int]map[string]any{
+				1: withView(ldCollection(5, cmds(1, 2)...), ldView(commandsPath, 1, 50)),
+			},
+			wantIDs: []int{1, 2, 1, 2, 1, 2}, wantCalls: 3,
+		},
+		{
+			name: "26.10 next linked without a total falls back to the page-size rule", major: "26", minor: "10",
+			opts: []ListOption{WithLimit(3)}, wantLimit: "3", ignoresPage: true,
+			pages: map[int]map[string]any{
+				1: withView(ldCollection(0, cmds(1, 2)...), ldView(commandsPath, 1, 50)),
+			},
+			wantIDs: []int{1, 2}, wantCalls: 1,
+		},
+		{
+			name: "26.10 next still linked on the page that completes the total", major: "26", minor: "10",
+			opts: []ListOption{WithLimit(100)}, wantLimit: "100",
+			pages: map[int]map[string]any{
+				1: withView(ldCollection(4, cmds(1, 2)...), ldView(commandsPath, 1, 3)),
+				2: withView(ldCollection(4, cmds(3, 4)...), ldView(commandsPath, 2, 3)),
+			},
+			wantIDs: []int{1, 2, 3, 4}, wantCalls: 2,
+		},
+		{
+			name: "26.10 empty page ends iteration even with next", major: "26", minor: "10",
+			opts: []ListOption{WithLimit(2)}, wantLimit: "2",
+			pages: map[int]map[string]any{
+				1: withView(ldCollection(100, cmds(1, 2)...), ldView(commandsPath, 1, 50)),
+				2: withView(ldCollection(100, cmds()...), ldView(commandsPath, 2, 50)),
+			},
+			wantIDs: []int{1, 2}, wantCalls: 2,
+		},
+		{
+			name: "25.10 legacy stops on the total", major: "25", minor: "10",
+			opts: []ListOption{WithLimit(2)}, wantLimit: "2",
+			pages: map[int]map[string]any{
+				1: legacyPage(1, 2),
+				2: legacyPage(3, 4),
+			},
+			wantIDs: []int{1, 2, 3, 4}, wantCalls: 2,
+		},
+	}
+}
+
+// handler serves tc.pages and checks the limit the client sends. Past
+// wantCalls+2 requests it fails the test and answers 500, so a regressed
+// iterator stops instead of paging forever.
+func (tc *allPagingCase) handler(t *testing.T, calls *atomic.Int32) http.HandlerFunc {
+	t.Helper()
+	limitKey := "itemsPerPage"
+	if tc.major == "25" {
+		limitKey = "limit"
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		if n := int(calls.Add(1)); n > tc.wantCalls+2 {
+			t.Errorf("request %d: iterator kept paging", n)
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"message": "stop"})
+			return
+		}
+		q := r.URL.Query()
+		wantStr(t, limitKey, q.Get(limitKey), tc.wantLimit)
+		page, _ := strconv.Atoi(q.Get("page"))
+		if tc.ignoresPage {
+			page = 1
+		}
+		body, ok := tc.pages[page]
+		if !ok {
+			t.Errorf("unexpected request for page %d", page)
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"message": "no such page"})
+			return
+		}
+		writeJSON(w, http.StatusOK, body)
+	}
+}
+
+func TestCommandService_All_Paging(t *testing.T) {
+	for _, tt := range allPagingCases() {
+		t.Run(tt.name, func(t *testing.T) {
+			mux, c := newTestMux(t)
+			serveVersion(t, mux, tt.major, tt.minor)
+			var calls atomic.Int32
+			mux.HandleFunc("GET /centreon/api/latest"+commandsPath, tt.handler(t, &calls))
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			var ids []int
+			for cmd, err := range c.Commands.All(ctx, tt.opts...) {
+				if err != nil {
+					t.Fatalf("All: %v", err)
+				}
+				ids = append(ids, cmd.ID)
+			}
+			if !slices.Equal(ids, tt.wantIDs) {
+				t.Errorf("ids = %v, want %v", ids, tt.wantIDs)
+			}
+			if got := int(calls.Load()); got != tt.wantCalls {
+				t.Errorf("data requests = %d, want %d", got, tt.wantCalls)
+			}
+		})
 	}
 }
 

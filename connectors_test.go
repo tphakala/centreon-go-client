@@ -3,6 +3,9 @@ package centreon
 import (
 	"errors"
 	"net/http"
+	"slices"
+	"strconv"
+	"sync/atomic"
 	"testing"
 )
 
@@ -107,6 +110,44 @@ func TestConnectorService_List_APIPlatform(t *testing.T) {
 	// No WithLimit: Meta.Limit stays 0 and Meta.Page is the first page.
 	wantInt(t, "Meta.Limit", resp.Meta.Limit, 0)
 	wantInt(t, "Meta.Page", resp.Meta.Page, 1)
+}
+
+// TestConnectorService_All_CappedServer pins that Connectors.All pages by the
+// 26.10 next link: the server serves one connector a page whatever WithLimit
+// asks for.
+func TestConnectorService_All_CappedServer(t *testing.T) {
+	mux, c := newTestMux(t)
+	serveVersion(t, mux, "26", "10")
+
+	var calls atomic.Int32
+	mux.HandleFunc("GET /centreon/api/latest/configuration/connectors", func(w http.ResponseWriter, r *http.Request) {
+		if n := int(calls.Add(1)); n > 5 {
+			t.Errorf("request %d: iterator kept paging", n)
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"message": "stop"})
+			return
+		}
+		wantStr(t, "itemsPerPage", r.URL.Query().Get("itemsPerPage"), "50")
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		member := map[string]any{
+			"@type": "Connector", "id": page, "name": "connector" + strconv.Itoa(page),
+			"command_line": "perl", "description": "", "is_activated": true,
+		}
+		writeJSON(w, http.StatusOK, withView(ldCollection(3, member), ldView("/configuration/connectors", page, 3)))
+	})
+
+	var ids []int
+	for conn, err := range c.Connectors.All(t.Context(), WithLimit(50)) {
+		if err != nil {
+			t.Fatalf("All: %v", err)
+		}
+		ids = append(ids, conn.ID)
+	}
+	if !slices.Equal(ids, []int{1, 2, 3}) {
+		t.Errorf("ids = %v, want [1 2 3]", ids)
+	}
+	if got := int(calls.Load()); got != 3 {
+		t.Errorf("data requests = %d, want 3", got)
+	}
 }
 
 func TestConnectorService_Get(t *testing.T) {
