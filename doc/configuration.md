@@ -56,7 +56,7 @@ On host templates, `Templates` is the ordered list of parent templates. On servi
 
 ### Comments and aliases
 
-Host and service template requests take `Comment`. Centreon Cloud's template schemas do not define it and refuse a request that sends it, so leave it unset on Cloud. Services have no alias in Centreon's schemas: `CreateServiceRequest.Alias` and `UpdateServiceRequest.Alias` are deprecated, and setting either fails with HTTP 400.
+Service, host template and service template requests take `Comment`. Centreon Cloud's service and template schemas do not define it and refuse a request that sends it, so leave it unset on Cloud. Services have no alias in Centreon's schemas: `CreateServiceRequest.Alias` and `UpdateServiceRequest.Alias` are deprecated, and setting either fails with HTTP 400.
 
 ## Applying changes
 
