@@ -161,7 +161,10 @@ type CreateServiceRequest struct {
 	// branch dev-25.10.x) define no alias property and set additionalProperties to
 	// false, so a request that sets Alias fails validation with HTTP 400. An empty
 	// Alias is omitted from the body. Kept for compatibility.
-	Alias       string `json:"alias,omitzero"`
+	Alias string `json:"alias,omitzero"`
+	// Comment is sent only when non-empty. Centreon Cloud's service schema
+	// (AddServiceSaasSchema.json) defines no comment and refuses unknown fields,
+	// so leave it empty there.
 	Comment     string `json:"comment,omitzero"`
 	GeoCoords   string `json:"geo_coords,omitzero"`
 	IsActivated *bool  `json:"is_activated,omitempty"`
@@ -230,7 +233,10 @@ type UpdateServiceRequest struct {
 	// dev-25.10.x) define no alias property and set additionalProperties to false,
 	// so a request that sets Alias fails validation with HTTP 400. A nil Alias is
 	// omitted from the body. Kept for compatibility.
-	Alias                             *string   `json:"alias,omitempty"`
+	Alias *string `json:"alias,omitempty"`
+	// Comment replaces the service comment; nil leaves it untouched and a pointer
+	// to "" sends an empty comment. Centreon Cloud's PartialUpdateServiceSaasSchema.json
+	// defines no comment and refuses unknown fields, so leave it nil there.
 	Comment                           *string   `json:"comment,omitempty"`
 	IsActivated                       *bool     `json:"is_activated,omitempty"`
 	ServiceTemplateID                 *int      `json:"service_template_id,omitempty"`
