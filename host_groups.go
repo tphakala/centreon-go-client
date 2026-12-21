@@ -89,9 +89,7 @@ func (s *HostGroupService) DeleteMany(ctx context.Context, ids ...int) ([]BulkRe
 	if len(ids) == 0 {
 		return nil, errors.New("centreon: no host group IDs to delete")
 	}
-	return s.client.postBulk(ctx, "/configuration/hosts/groups/_delete", "delete host groups", struct {
-		IDs []int `json:"ids"`
-	}{ids}, idFromPath)
+	return s.client.postBulk(ctx, "/configuration/hosts/groups/_delete", "delete host groups", idsRequest{ids}, idFromPath)
 }
 
 // Duplicate copies each host group with the given IDs count times. With no IDs

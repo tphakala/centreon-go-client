@@ -1226,7 +1226,7 @@ func firstITConnectorID(t *testing.T, client *Client) int {
 // cleanups run, and ignores a command that is already gone.
 func deleteITCommand(t *testing.T, client *Client, id int) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 30*time.Second)
+	ctx, cancel := cleanupContext(t)
 	defer cancel()
 	if err := client.Commands.Delete(ctx, id); err != nil {
 		if _, gone := errors.AsType[*NotFoundError](err); !gone {
@@ -1365,7 +1365,7 @@ func TestIntegration_CommandWriteRoutes(t *testing.T) {
 // includes the server-named copies Duplicate makes.
 func sweepITCommands(t *testing.T, client *Client, token string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 30*time.Second)
+	ctx, cancel := cleanupContext(t)
 	defer cancel()
 	found, err := client.Commands.List(ctx, WithSearch(Lk("name", "%"+token+"%")), WithLimit(200))
 	if err != nil {

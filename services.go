@@ -448,9 +448,7 @@ func (s *ServiceService) DeleteMany(ctx context.Context, ids ...int) ([]BulkResu
 	if len(ids) == 0 {
 		return nil, errors.New("centreon: no service IDs to delete")
 	}
-	return s.client.postBulk(ctx, "/configuration/services/_delete", "delete services", struct {
-		IDs []int `json:"ids"`
-	}{ids}, serviceIDFromHref)
+	return s.client.postBulk(ctx, "/configuration/services/_delete", "delete services", idsRequest{ids}, serviceIDFromHref)
 }
 
 // Deploy creates, on the host with the given ID, a service for each service

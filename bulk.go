@@ -48,6 +48,11 @@ func (e *BulkError) Error() string {
 	return fmt.Sprintf("centreon: %s: %d of %d failed: %s", e.Op, len(e.Failed), e.Total, strings.Join(msgs, "; "))
 }
 
+// idsRequest is the {"ids": [...]} body the bulk routes take.
+type idsRequest struct {
+	IDs []int `json:"ids"`
+}
+
 // bulkResponse is the {"results": [...]} envelope the bulk routes answer with.
 type bulkResponse struct {
 	Results []BulkResult `json:"results"`

@@ -449,9 +449,7 @@ func (s *CommandService) Duplicate(ctx context.Context, ids ...int) ([]BulkResul
 		return nil, err
 	}
 	var entries []commandDuplicateEntry
-	if err := s.client.post(ctx, commandsBasePath+"/_duplicate", struct {
-		IDs []int `json:"ids"`
-	}{ids}, &entries); err != nil {
+	if err := s.client.post(ctx, commandsBasePath+"/_duplicate", idsRequest{ids}, &entries); err != nil {
 		if IsRouteNotFound(err) {
 			s.client.forgetServerVersion(used)
 		}
