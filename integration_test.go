@@ -1226,7 +1226,7 @@ func firstITConnectorID(t *testing.T, client *Client) int {
 // cleanups run, and ignores a command that is already gone.
 func deleteITCommand(t *testing.T, client *Client, id int) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 30*time.Second)
+	ctx, cancel := cleanupContext(t)
 	defer cancel()
 	if err := client.Commands.Delete(ctx, id); err != nil {
 		if _, gone := errors.AsType[*NotFoundError](err); !gone {
@@ -1365,7 +1365,7 @@ func TestIntegration_CommandWriteRoutes(t *testing.T) {
 // includes the server-named copies Duplicate makes.
 func sweepITCommands(t *testing.T, client *Client, token string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 30*time.Second)
+	ctx, cancel := cleanupContext(t)
 	defer cancel()
 	found, err := client.Commands.List(ctx, WithSearch(Lk("name", "%"+token+"%")), WithLimit(200))
 	if err != nil {
@@ -1432,15 +1432,15 @@ func checkITCommandDuplicateAndDelete(t *testing.T, client *Client, id int) {
 	ctx := t.Context()
 
 	results, err := client.Commands.Duplicate(ctx, id, 999999999)
-	if _, ok := errors.AsType[*CommandDuplicateError](err); !ok {
-		t.Fatalf("Duplicate error = %v, want *CommandDuplicateError", err)
+	if _, ok := errors.AsType[*BulkError](err); !ok {
+		t.Fatalf("Duplicate error = %v, want *BulkError", err)
 	}
 	if len(results) != 2 || !results[0].OK() || results[1].OK() {
 		t.Fatalf("Duplicate results = %+v, want one copy and one failure", results)
 	}
 	copyID := results[0].ID
 	if copyID <= 0 {
-		t.Fatalf("copy ID = %d from IRI %q, want a positive ID", copyID, results[0].IRI)
+		t.Fatalf("copy ID = %d from IRI %q, want a positive ID", copyID, results[0].Href)
 	}
 	if err := client.Commands.Delete(ctx, copyID); err != nil {
 		t.Fatalf("Commands.Delete(copy %d): %v", copyID, err)

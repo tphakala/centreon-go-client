@@ -432,3 +432,45 @@ func (s *ServiceService) Update(ctx context.Context, id int, req *UpdateServiceR
 func (s *ServiceService) Delete(ctx context.Context, id int) error {
 	return s.client.delete(ctx, fmt.Sprintf("/configuration/services/%d", id))
 }
+
+// DeleteMany deletes the services with the given IDs. With no IDs it returns an
+// error before sending any request.
+//
+// The server answers HTTP 200 with one entry per requested ID, in request order,
+// and DeleteMany always returns all of them; an entry's ID is the service its
+// href names. Entry statuses are 204 for a deleted service, 404 for a service
+// that does not exist and 500 for a failure
+// (DeleteServicesStatusResponseNormalizer.php:96-101 in Centreon 25.10.20). When
+// any entry is not 2xx the error is a *BulkError listing those entries, so a nil
+// error means every service was deleted. A 404 entry also covers a service
+// deleted by an earlier call, so repeating a call fails.
+func (s *ServiceService) DeleteMany(ctx context.Context, ids ...int) ([]BulkResult, error) {
+	if len(ids) == 0 {
+		return nil, errors.New("centreon: no service IDs to delete")
+	}
+	return s.client.postBulk(ctx, "/configuration/services/_delete", "delete services", idsRequest{ids}, serviceIDFromHref)
+}
+
+// Deploy creates, on the host with the given ID, a service for each service
+// template linked to the host's templates that the host does not have yet, and
+// returns the created services. A host ID below 1 returns an error before any
+// request is sent.
+//
+// Checked live on Centreon 25.10.20: the server answers HTTP 201 with the new
+// services, named after the template's alias, and Deploy returns nil with a nil
+// error for HTTP 204, which the server sends when there is nothing to create and
+// also for a host ID that does not exist. The returned values carry no
+// NotificationInterval, Categories, Groups or Macros, because the deploy
+// response omits those keys; call Get for them.
+func (s *ServiceService) Deploy(ctx context.Context, hostID int) ([]ServiceDetail, error) {
+	if hostID < 1 {
+		return nil, fmt.Errorf("centreon: invalid host ID %d", hostID)
+	}
+	var resp struct {
+		Services []ServiceDetail `json:"services"`
+	}
+	if err := s.client.post(ctx, fmt.Sprintf("/configuration/hosts/%d/services/deploy", hostID), nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Services, nil
+}

@@ -1104,16 +1104,17 @@ func TestCommandService_Duplicate(t *testing.T) {
 
 	t.Run("partial failure returns every result and an error", func(t *testing.T) {
 		results, err := runDuplicate(t, []int{7, 999}, []map[string]any{copied, missing})
-		dupErr, ok := errors.AsType[*CommandDuplicateError](err)
+		dupErr, ok := errors.AsType[*BulkError](err)
 		if !ok {
-			t.Fatalf("Duplicate error = %v, want *CommandDuplicateError", err)
+			t.Fatalf("Duplicate error = %v, want *BulkError", err)
 		}
 		wantInt(t, "len(Failed)", len(dupErr.Failed), 1)
 		wantInt(t, "Total", dupErr.Total, 2)
 		wantInt(t, "Failed[0].Status", dupErr.Failed[0].Status, http.StatusNotFound)
+		wantStr(t, "err.Error()", err.Error(), "centreon: duplicate commands: 1 of 2 failed: Command with ID 999 not found")
 		wantInt(t, "len(results)", len(results), 2)
 		wantInt(t, "results[0].ID", results[0].ID, 92)
-		wantStr(t, "results[0].IRI", results[0].IRI, "/centreon/api/configuration/commands/92")
+		wantStr(t, "results[0].Href", results[0].Href, "/centreon/api/configuration/commands/92")
 		wantBool(t, "results[0].OK()", results[0].OK(), true)
 		wantBool(t, "results[1].OK()", results[1].OK(), false)
 		wantInt(t, "results[1].ID", results[1].ID, 0)
@@ -1138,7 +1139,7 @@ func TestCommandService_Duplicate(t *testing.T) {
 // runDuplicate calls Duplicate on a 26.10 server that checks the request body
 // is {"ids": ids} and answers with the bare array the server sends for
 // Accept: application/json.
-func runDuplicate(t *testing.T, ids []int, response []map[string]any) ([]CommandDuplicateResult, error) {
+func runDuplicate(t *testing.T, ids []int, response []map[string]any) ([]BulkResult, error) {
 	t.Helper()
 	mux, c := newTestMux(t)
 	serveVersion(t, mux, "26", "10")

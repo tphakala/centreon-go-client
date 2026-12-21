@@ -2,6 +2,7 @@ package centreon
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"testing"
 )
@@ -114,4 +115,45 @@ func TestHostGroupService_Delete(t *testing.T) {
 	if !called {
 		t.Error("handler was not called")
 	}
+}
+
+func TestHostGroupService_DeleteMany(t *testing.T) {
+	mux, c := newTestMux(t)
+	serveBulk(t, mux, "/centreon/api/latest/configuration/hosts/groups/_delete", `{"ids":[2,3,9999]}`,
+		`{"results":[{"href":"\/centreon\/api\/latest\/configuration\/hosts\/groups\/2","status":204,"message":null},`+
+			`{"href":"\/centreon\/api\/latest\/configuration\/hosts\/groups\/3","status":204,"message":null},`+
+			`{"href":"\/centreon\/api\/latest\/configuration\/hosts\/groups\/9999","status":404,"message":"Host Group not found"}]}`)
+
+	results, err := c.HostGroups.DeleteMany(t.Context(), 2, 3, 9999)
+	bulkErr, ok := errors.AsType[*BulkError](err)
+	if !ok {
+		t.Fatalf("DeleteMany error = %v, want *BulkError", err)
+	}
+	wantStr(t, "Op", bulkErr.Op, "delete host groups")
+	wantInt(t, "len(Failed)", len(bulkErr.Failed), 1)
+	wantInt(t, "Failed[0].Status", bulkErr.Failed[0].Status, http.StatusNotFound)
+	wantInt(t, "len(results)", len(results), 3)
+	for i, id := range []int{2, 3, 9999} {
+		wantInt(t, "results[i].ID", results[i].ID, id)
+	}
+}
+
+func TestHostGroupService_Duplicate(t *testing.T) {
+	mux, c := newTestMux(t)
+	serveBulk(t, mux, "/centreon/api/latest/configuration/hosts/groups/_duplicate", `{"ids":[1,9999],"nb_duplicates":1}`,
+		`{"results":[{"href":"\/centreon\/api\/latest\/configuration\/hosts\/groups\/1","status":204,"message":null},`+
+			`{"href":"\/centreon\/api\/latest\/configuration\/hosts\/groups\/9999","status":404,"message":"Host Group not found"}]}`)
+
+	results, err := c.HostGroups.Duplicate(t.Context(), []int{1, 9999}, 1)
+	bulkErr, ok := errors.AsType[*BulkError](err)
+	if !ok {
+		t.Fatalf("Duplicate error = %v, want *BulkError", err)
+	}
+	wantStr(t, "Op", bulkErr.Op, "duplicate host groups")
+	wantInt(t, "len(Failed)", len(bulkErr.Failed), 1)
+	wantInt(t, "Failed[0].ID", bulkErr.Failed[0].ID, 9999)
+	wantInt(t, "len(results)", len(results), 2)
+	wantInt(t, "results[0].ID", results[0].ID, 1)
+	wantBool(t, "results[0].OK()", results[0].OK(), true)
+	wantInt(t, "results[1].ID", results[1].ID, 9999)
 }

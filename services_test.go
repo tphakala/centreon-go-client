@@ -3,6 +3,7 @@ package centreon
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"reflect"
 	"slices"
@@ -591,4 +592,92 @@ func TestServiceService_ResolveMacros_ServiceGetFailure(t *testing.T) {
 	if !IsRouteNotFound(err) || eff != nil {
 		t.Errorf("ResolveMacros = %v, %v; want nil and a route-not-found APIError", eff, err)
 	}
+}
+
+func TestServiceService_DeleteMany(t *testing.T) {
+	const path = "/centreon/api/latest/configuration/services/_delete"
+
+	t.Run("partial failure returns every result and a BulkError", func(t *testing.T) {
+		mux, c := newTestMux(t)
+		serveBulk(t, mux, path, `{"ids":[5,6,9999]}`,
+			`{"results":[{"href":"https:\/\/centreon.example.com\/centreon\/main.php?p=60201&o=w&service_id=5","status":204,"message":null},`+
+				`{"href":"https:\/\/centreon.example.com\/centreon\/main.php?p=60201&o=w&service_id=6","status":204,"message":null},`+
+				`{"href":"https:\/\/centreon.example.com\/centreon\/main.php?p=60201&o=w&service_id=9999","status":404,"message":"Service not found"}]}`)
+
+		results, err := c.Services.DeleteMany(t.Context(), 5, 6, 9999)
+		bulkErr, ok := errors.AsType[*BulkError](err)
+		if !ok {
+			t.Fatalf("DeleteMany error = %v, want *BulkError", err)
+		}
+		wantInt(t, "Total", bulkErr.Total, 3)
+		wantInt(t, "len(Failed)", len(bulkErr.Failed), 1)
+		wantInt(t, "Failed[0].ID", bulkErr.Failed[0].ID, 9999)
+		wantInt(t, "Failed[0].Status", bulkErr.Failed[0].Status, http.StatusNotFound)
+		wantStr(t, "Failed[0].Message", bulkErr.Failed[0].Message, "Service not found")
+		wantInt(t, "len(results)", len(results), 3)
+		for i, want := range []struct {
+			id int
+			ok bool
+		}{{5, true}, {6, true}, {9999, false}} {
+			wantInt(t, "results[i].ID", results[i].ID, want.id)
+			wantBool(t, "results[i].OK()", results[i].OK(), want.ok)
+		}
+	})
+
+	t.Run("all deleted returns nil error", func(t *testing.T) {
+		mux, c := newTestMux(t)
+		serveBulk(t, mux, path, `{"ids":[5,6]}`,
+			`{"results":[{"href":"http:\/\/h\/centreon\/main.php?p=60201&o=w&service_id=5","status":204,"message":null},`+
+				`{"href":"http:\/\/h\/centreon\/main.php?p=60201&o=w&service_id=6","status":204,"message":null}]}`)
+
+		results, err := c.Services.DeleteMany(t.Context(), 5, 6)
+		if err != nil {
+			t.Fatalf("DeleteMany: %v", err)
+		}
+		wantInt(t, "len(results)", len(results), 2)
+	})
+}
+
+func TestServiceService_Deploy(t *testing.T) {
+	const path = "/centreon/api/latest/configuration/hosts/3/services/deploy"
+
+	t.Run("created", func(t *testing.T) {
+		mux, c := newTestMux(t)
+		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
+			if r.ContentLength != 0 || r.Header.Get("Content-Type") != "" {
+				t.Errorf("request has a body: length %d, Content-Type %q", r.ContentLength, r.Header.Get("Content-Type"))
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"services":[{"id":4,"name":"cgc107-st","host_id":3,"geo_coords":null,"comment":null,"service_template_id":3,"check_command_id":null,"check_command_args":[],"active_check_enabled":2,"passive_check_enabled":2,"volatility_enabled":2,"notification_enabled":2,"freshness_checked":2,"flap_detection_enabled":2,"event_handler_enabled":2,"is_activated":true}]}`)
+		})
+
+		services, err := c.Services.Deploy(t.Context(), 3)
+		if err != nil {
+			t.Fatalf("Deploy: %v", err)
+		}
+		wantInt(t, "len(services)", len(services), 1)
+		wantInt(t, "ID", services[0].ID, 4)
+		wantStr(t, "Name", services[0].Name, "cgc107-st")
+		wantInt(t, "HostID", services[0].HostID, 3)
+		wantIntPtr(t, "ServiceTemplateID", services[0].ServiceTemplateID, 3)
+		wantIntPtr(t, "ActiveCheckEnabled", services[0].ActiveCheckEnabled, 2)
+		wantBoolPtr(t, "IsActivated", services[0].IsActivated, true)
+		wantNilIntPtr(t, "NotificationInterval", services[0].NotificationInterval)
+	})
+
+	t.Run("nothing to deploy", func(t *testing.T) {
+		mux, c := newTestMux(t)
+		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		})
+
+		services, err := c.Services.Deploy(t.Context(), 3)
+		if err != nil {
+			t.Fatalf("Deploy: %v", err)
+		}
+		if services != nil {
+			t.Errorf("services = %+v, want nil", services)
+		}
+	})
 }
