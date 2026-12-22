@@ -852,13 +852,13 @@ func assertBodyFormatAccepted(t *testing.T, op string, err error) {
 	}
 }
 
-// TestIntegration_OperationsBodyFormat validates that the five OperationsService
+// TestIntegration_OperationsBodyFormat validates that the OperationsService
 // methods send the request body the Centreon API expects, answering the open
-// nested-vs-flat question in issue #13. Three of the five nest their parameters
-// in a sibling object next to the resource list (acknowledge -> "acknowledgement",
-// check -> "check", downtime -> "downtime"); the other two embed their
+// nested-vs-flat question in issue #13. Submit and comments embed their
 // parameters into each element of the "resources" array (submit -> status/output,
-// comments -> comment/date). In every case the parameters are NOT flat at the
+// comments -> comment/date); the others nest them in a sibling object next to the
+// resource list (acknowledge -> "acknowledgement", disacknowledge ->
+// "disacknowledgement", check -> "check", downtime -> "downtime"). In every case the parameters are NOT flat at the
 // top level, which is the shape a flat (wrong) body would use.
 //
 // Verified live behavior (local podman Centreon Web 25.10.16, 2026-08-17), with
@@ -871,6 +871,7 @@ func assertBodyFormatAccepted(t *testing.T, op string, err error) {
 //     That ordering is proven by TestIntegration_OperationsRejectsMalformedBody,
 //     which shows a malformed body on these same endpoints is rejected with an
 //     HTTP 500 schema error, not a 404.
+//   - disacknowledge: HTTP 204 as well (Centreon Web 25.10.20 and 26.10.2).
 //
 // The test asserts only that the body STRUCTURE is accepted (204 or 404, both
 // portable across instances), not that downtime and submit are applied
@@ -886,8 +887,19 @@ func TestIntegration_OperationsBodyFormat(t *testing.T) {
 			Resources: []ResourceRef{ref},
 			Comment:   uniq,
 			IsSticky:  true,
+			// The schema refuses unknown keys, so acceptance proves the names.
+			WithServices:      new(true),
+			ForceActiveChecks: new(false),
 		})
 		assertBodyFormatAccepted(t, "acknowledge", err)
+	})
+
+	t.Run("disacknowledge", func(t *testing.T) {
+		err := client.Operations.Disacknowledge(t.Context(), &DisacknowledgeRequest{
+			Resources:    []ResourceRef{ref},
+			WithServices: true,
+		})
+		assertBodyFormatAccepted(t, "disacknowledge", err)
 	})
 
 	t.Run("check", func(t *testing.T) {
@@ -914,6 +926,8 @@ func TestIntegration_OperationsBodyFormat(t *testing.T) {
 			EndTime:   now.Add(time.Hour),
 			Fixed:     true,
 			Duration:  3600,
+
+			WithServices: true,
 		})
 		assertBodyFormatAccepted(t, "downtime", err)
 	})
@@ -1015,9 +1029,8 @@ func TestIntegration_OperationsRejectsMalformedBody(t *testing.T) {
 
 // TestIntegration_OperationsNilResourcesAccepted proves the fix for issue #80:
 // the resource-posting operations send an empty array (not null) for a nil
-// Resources so the request is accepted (Acknowledge/Downtime/Check/Submit via
-// nilToEmpty, Comment already via make()). Verified live (Centreon 25.10.16): a body with
-// "resources": null returns HTTP 500 ("[resources] NULL value found, but an array
+// Resources so the request is accepted (Comment via make(), the others via
+// nilToEmpty). Verified live (Centreon 25.10.16): a body with "resources": null returns HTTP 500 ("[resources] NULL value found, but an array
 // is required"), while "resources": [] is accepted as a no-op (HTTP 204). Each
 // subtest sends a request with a nil Resources; with the normalization the wire
 // carries [] and the live box returns 204, so assertBodyFormatAccepted passes.
@@ -1032,6 +1045,11 @@ func TestIntegration_OperationsNilResourcesAccepted(t *testing.T) {
 	t.Run("acknowledge", func(t *testing.T) {
 		err := client.Operations.Acknowledge(t.Context(), &AcknowledgeRequest{Comment: uniq})
 		assertBodyFormatAccepted(t, "acknowledge_nil_resources", err)
+	})
+
+	t.Run("disacknowledge", func(t *testing.T) {
+		err := client.Operations.Disacknowledge(t.Context(), &DisacknowledgeRequest{})
+		assertBodyFormatAccepted(t, "disacknowledge_nil_resources", err)
 	})
 
 	t.Run("check", func(t *testing.T) {

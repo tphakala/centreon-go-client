@@ -92,11 +92,11 @@ err := client.Acknowledgements.CreateForService(ctx, hostID, serviceID,
 |--------|---------|
 | Read | `List`, `All`, `Get`, `ListForHost`, `ListForService` |
 | Acknowledge | `CreateForHost`, `CreateForService` |
-| Cancel | `CancelForHost`, `CancelForService` |
+| Cancel | `CancelForHost`, `CancelForService`, or [`Operations.Disacknowledge`](#bulk-actions) for several at once |
 
 ## Bulk actions
 
-`Operations` acts on several hosts and services in one request. A service needs its host as `Parent`:
+`Operations` acts on several hosts, services and meta-services in one request. A service needs its host as `Parent`; a host or a meta-service (type `metaservice`) has none:
 
 ```go
 err := client.Operations.Acknowledge(ctx, &centreon.AcknowledgeRequest{
@@ -111,7 +111,22 @@ err := client.Operations.Acknowledge(ctx, &centreon.AcknowledgeRequest{
 | Method | Action |
 |--------|--------|
 | `Acknowledge` | Acknowledge problems |
+| `Disacknowledge` | Remove acknowledgements |
 | `Downtime` | Schedule downtime |
 | `Check` | Force a check now |
 | `Submit` | Submit passive check results |
 | `Comment` | Add a comment |
+
+`Acknowledge` on a host usually acknowledges the services of that host too. When `WithServices` is nil, the server uses its own setting, which is on in a stock install. To acknowledge the host alone, set it to false:
+
+```go
+err := client.Operations.Acknowledge(ctx, &centreon.AcknowledgeRequest{
+	Resources:    []centreon.ResourceRef{{Type: "host", ID: hostID}},
+	Comment:      "Investigating",
+	WithServices: new(false),
+})
+```
+
+`ForceActiveChecks` works the same way: nil follows the server setting, which normally checks the acknowledged resources again at once. `Disacknowledge` and `Downtime` include the services of a host only when `WithServices` is true. `Acknowledgements.CreateForHost` always sends its `WithServices`, so there false means the host alone.
+
+`Acknowledge` and `Disacknowledge` skip resources that do not exist, without an error. The same goes for resources that the user has no right to change.
