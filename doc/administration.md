@@ -41,6 +41,8 @@ provider.IsActive = true
 err = client.Authentication.UpdateOpenID(ctx, provider)
 ```
 
+In the local password policy, `Attempts`, `BlockingDuration`, `DelayBeforeNewPassword` and `ExpirationDelay` are pointers. Nil means the setting is switched off; Centreon refuses 0. Up to v2.6.0 they were plain integers, and updating a policy with one of them switched off failed.
+
 The `Relations` of a role mapping tie a claim value to an access group, those of a group mapping to a contact group:
 
 ```go

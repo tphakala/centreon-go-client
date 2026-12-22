@@ -37,23 +37,34 @@ type LocalProvider struct {
 }
 
 // LocalPasswordSecurityPolicy is the local provider's password policy.
+//
+// Attempts, BlockingDuration and DelayBeforeNewPassword are pointers, a breaking
+// change from the int used through v2.6.0. Nil means the setting is switched
+// off, and is sent as null. The server refuses 0 for each of them.
 type LocalPasswordSecurityPolicy struct {
-	PasswordMinLength      int                     `json:"password_min_length"`
-	HasUppercase           bool                    `json:"has_uppercase"`
-	HasLowercase           bool                    `json:"has_lowercase"`
-	HasNumber              bool                    `json:"has_number"`
-	HasSpecialCharacter    bool                    `json:"has_special_character"`
-	Attempts               int                     `json:"attempts"`
-	BlockingDuration       int                     `json:"blocking_duration"`
-	PasswordExpiration     LocalPasswordExpiration `json:"password_expiration"`
-	CanReusePasswords      bool                    `json:"can_reuse_passwords"`
-	DelayBeforeNewPassword int                     `json:"delay_before_new_password"`
+	PasswordMinLength   int  `json:"password_min_length"`
+	HasUppercase        bool `json:"has_uppercase"`
+	HasLowercase        bool `json:"has_lowercase"`
+	HasNumber           bool `json:"has_number"`
+	HasSpecialCharacter bool `json:"has_special_character"`
+	// Attempts is the number of failed logins before the user is blocked.
+	Attempts *int `json:"attempts"`
+	// BlockingDuration is how long a user stays blocked, in seconds.
+	BlockingDuration   *int                    `json:"blocking_duration"`
+	PasswordExpiration LocalPasswordExpiration `json:"password_expiration"`
+	CanReusePasswords  bool                    `json:"can_reuse_passwords"`
+	// DelayBeforeNewPassword is how long a user must wait before changing the
+	// password again, in seconds.
+	DelayBeforeNewPassword *int `json:"delay_before_new_password"`
 }
 
 // LocalPasswordExpiration is the password-expiration sub-policy of the local
 // provider.
 type LocalPasswordExpiration struct {
-	ExpirationDelay int      `json:"expiration_delay"`
+	// ExpirationDelay is the lifetime of a password in seconds. Nil means
+	// passwords do not expire, and is sent as null. It is a pointer, a breaking
+	// change from the int used through v2.6.0; the server refuses 0.
+	ExpirationDelay *int     `json:"expiration_delay"`
 	ExcludedUsers   []string `json:"excluded_users"`
 }
 

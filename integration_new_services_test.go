@@ -67,6 +67,17 @@ func TestIntegration_AuthenticationProviders(t *testing.T) {
 	}
 }
 
+// TestIntegration_LocalPolicySwitchedOff switches the optional password policy
+// settings off, reads the provider and writes it back, and restores the original.
+func TestIntegration_LocalPolicySwitchedOff(t *testing.T) {
+	c := newIntegrationClient(t)
+	checkProviderRoundTrip(t, c.Authentication.GetLocal, c.Authentication.UpdateLocal, func(p *LocalProvider) {
+		policy := &p.PasswordSecurityPolicy
+		policy.Attempts, policy.BlockingDuration, policy.DelayBeforeNewPassword = nil, nil, nil
+		policy.PasswordExpiration.ExpirationDelay = nil
+	})
+}
+
 // TestIntegration_AuthenticationProviderRelations maps a role and a group on the
 // OpenID and SAML providers, then reads each provider and writes it back. It does
 // not enable the mappings, and restores the original provider afterwards.
@@ -88,20 +99,20 @@ func TestIntegration_AuthenticationProviderRelations(t *testing.T) {
 	groups := []AuthenticationGroupRelation{{GroupValue: "it-group", ContactGroup: NamedRef{ID: cg.ID, Name: cg.Name}}}
 
 	t.Run("openid", func(t *testing.T) {
-		checkProviderRelations(t, c.Authentication.GetOpenID, c.Authentication.UpdateOpenID, func(p *OpenIDProvider) {
+		checkProviderRoundTrip(t, c.Authentication.GetOpenID, c.Authentication.UpdateOpenID, func(p *OpenIDProvider) {
 			p.RolesMapping.Relations, p.GroupsMapping.Relations = roles, groups
 		})
 	})
 	t.Run("saml", func(t *testing.T) {
-		checkProviderRelations(t, c.Authentication.GetSAML, c.Authentication.UpdateSAML, func(p *SAMLProvider) {
+		checkProviderRoundTrip(t, c.Authentication.GetSAML, c.Authentication.UpdateSAML, func(p *SAMLProvider) {
 			p.RolesMapping.Relations, p.GroupsMapping.Relations = roles, groups
 		})
 	})
 }
 
-// checkProviderRelations applies change to the provider get returns, updates it,
+// checkProviderRoundTrip applies change to the provider get returns, updates it,
 // and checks that it reads back as sent, also after writing back what was read.
-func checkProviderRelations[T any](
+func checkProviderRoundTrip[T any](
 	t *testing.T, get func(context.Context) (*T, error), update func(context.Context, *T) error, change func(*T),
 ) {
 	t.Helper()
@@ -121,7 +132,7 @@ func checkProviderRelations[T any](
 	*want = *original
 	change(want)
 	if err := update(t.Context(), want); err != nil {
-		t.Fatalf("Update with relations: %v", err)
+		t.Fatalf("Update with the change: %v", err)
 	}
 	for _, step := range []string{"after Update", "after writing back what was read"} {
 		got, err := get(t.Context())
