@@ -17,6 +17,10 @@ type Meta struct {
 	Total  int `json:"total"`
 	Search any `json:"search,omitzero"`
 	SortBy any `json:"sort_by,omitzero"`
+	// IsApproximate is true when the server stopped counting, so there are more
+	// rows than Total says. /monitoring/resources does this above 1000 rows and
+	// then sends a Total of 1000 (seen on Centreon Web 25.10.20 and 26.10.2).
+	IsApproximate bool `json:"is_approximate,omitzero"`
 }
 
 // ListResponse is a generic API list response with pagination metadata.
@@ -165,23 +169,21 @@ const (
 )
 
 // isLastPage reports whether the page just read ends the iteration. received
-// is the number of rows returned so far, this page included, and total is the
-// page's meta.total. An empty page ends it, whatever the total or the next-page
-// link say. A Centreon 26.10 view that links no next page ends it. Otherwise a
-// positive total ends it once received reaches it; each page's own total is
-// used, so rows added or deleted between requests move the end with them.
+// is the number of rows returned so far, this page included, and meta is the
+// page's own. An empty page ends it, whatever the total or the next-page link
+// say. A Centreon 26.10 view that links no next page ends it. Otherwise a
+// positive total ends it once received reaches it, unless the server marked the
+// total as approximate; each page's own total is used, so rows added or deleted
+// between requests move the end with them.
 // The page size is never consulted: a page with fewer or more rows than
 // WithLimit asked for neither ends the iteration nor keeps it going on its own.
-// Without a positive total the iteration goes on until an empty page, a view
-// without a next link, or a repeated page (see allPages).
-func isLastPage(total, resultCount, received int, next nextPage) bool {
+// Without a positive, exact total the iteration goes on until an empty page, a
+// view without a next link, or a repeated page (see allPages).
+func isLastPage(meta Meta, resultCount, received int, next nextPage) bool {
 	if resultCount == 0 || next == nextPageNone {
 		return true
 	}
-	if total > 0 {
-		return received >= total
-	}
-	return false
+	return meta.Total > 0 && !meta.IsApproximate && received >= meta.Total
 }
 
 // all returns an iterator that fetches all pages of a list endpoint.
@@ -234,7 +236,7 @@ func allPages[T any](
 			}
 
 			received += len(resp.Result)
-			if isLastPage(resp.Meta.Total, len(resp.Result), received, next) {
+			if isLastPage(resp.Meta, len(resp.Result), received, next) {
 				return
 			}
 			page++

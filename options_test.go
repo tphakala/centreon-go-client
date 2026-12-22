@@ -199,13 +199,14 @@ type pagedItem struct {
 
 // pagesServer describes how the test list endpoint answers: each page comes
 // from pages (missing pages are empty), meta.total is total unless totals
-// overrides it for that page, and ignoresPage answers every request from
-// pages[1].
+// overrides it for that page, meta.is_approximate is sent when approximate is
+// set, and ignoresPage answers every request from pages[1].
 type pagesServer struct {
 	pages       map[int][]pagedItem
 	metaLimit   int
 	total       int
 	totals      map[int]int
+	approximate bool
 	ignoresPage bool
 	maxCalls    int
 }
@@ -236,10 +237,11 @@ func servePages(t *testing.T, mux *http.ServeMux, s pagesServer) *atomic.Int32 {
 		if result == nil {
 			result = []pagedItem{}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"result": result,
-			"meta":   map[string]any{"page": page, "limit": s.metaLimit, "total": total},
-		})
+		meta := map[string]any{"page": page, "limit": s.metaLimit, "total": total}
+		if s.approximate {
+			meta["is_approximate"] = true
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"result": result, "meta": meta})
 	})
 	return &calls
 }
@@ -286,8 +288,9 @@ func TestPageRepeatCheck_EncodeFailure(t *testing.T) {
 }
 
 // TestAll_StopRule pins when All stops paging: on an empty page, once the rows
-// received reach a positive total, and on an exact repeat of the previous page.
-// The page size (WithLimit or meta.limit) never decides it.
+// received reach a positive total that is not approximate, and on an exact
+// repeat of the previous page. The page size (WithLimit or meta.limit) never
+// decides it.
 func TestAll_StopRule(t *testing.T) {
 	cappedPages := map[int][]pagedItem{1: {{ID: 1}, {ID: 2}}, 2: {{ID: 3}, {ID: 4}}, 3: {{ID: 5}}}
 	tests := []struct {
@@ -362,6 +365,13 @@ func TestAll_StopRule(t *testing.T) {
 			},
 			wantIDs:   []int{1, 2, 3},
 			wantCalls: 2,
+		},
+		{
+			name:      "approximate total below the row count",
+			opts:      []ListOption{WithLimit(2)},
+			srv:       pagesServer{pages: cappedPages, metaLimit: 2, total: 3, approximate: true},
+			wantIDs:   []int{1, 2, 3, 4, 5},
+			wantCalls: 4,
 		},
 		{
 			name: "total grows between pages",

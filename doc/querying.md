@@ -15,7 +15,7 @@ for host, err := range client.Hosts.All(ctx) {
 }
 ```
 
-`All` asks for the next page until a page comes back empty, the rows received reach a positive `Meta.Total`, or, on Centreon 26.10, the response links no next page. It never infers the last page from the page size, so the number of rows a server serves per page does not change when it stops. With no positive total, and no 26.10 view saying there is no next page, it asks for one page past the last and stops at the empty one. If a page holds exactly the rows of the page before it, `All` yields an error wrapping `centreon.ErrRepeatedPage` instead of those rows and stops; the rows yielded until then may not be the whole collection.
+`All` asks for the next page until a page comes back empty, the rows received reach a positive, exact `Meta.Total`, or, on Centreon 26.10, the response links no next page. It never infers the last page from the page size, so the number of rows a server serves per page does not change when it stops. With no positive total, or a total marked as approximate, and no 26.10 view saying there is no next page, it asks for one page past the last and stops at the empty one. If a page holds exactly the rows of the page before it, `All` yields an error wrapping `centreon.ErrRepeatedPage` instead of those rows and stops; the rows yielded until then may not be the whole collection.
 
 `List` returns one page:
 
@@ -30,6 +30,8 @@ if err != nil {
 }
 fmt.Println(len(resp.Result), "of", resp.Meta.Total)
 ```
+
+`Monitoring.List` counts no further than 1000 resources. Above that, `Meta.Total` is 1000 and `Meta.IsApproximate` is true (seen on Centreon 25.10.20 and 26.10.2). The pages after the first 1000 resources are still served, and `All` reads them.
 
 `ServiceCategories.List` is an exception: Centreon ignores `WithPage` and `WithLimit` there and returns every category in each response, and it answers `WithSort` with a 500 (seen on 25.10.20 and 26.10.2). Use `All`, or call `List` once, and sort on your side. `WithSearch` works.
 
