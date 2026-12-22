@@ -22,13 +22,18 @@ type MonitoringResourceParent struct {
 	Status ResourceStatus `json:"status"`
 }
 
-// MonitoringResource represents a unified monitoring resource (host or service).
+// MonitoringResource represents a unified monitoring resource (host, service or
+// meta-service).
 type MonitoringResource struct {
-	ID                   int                       `json:"id"`
-	Name                 string                    `json:"name"`
-	Type                 string                    `json:"type"` // "host" or "service"
-	Alias                string                    `json:"alias,omitzero"`
-	FQDN                 string                    `json:"fqdn,omitzero"`
+	ID    int    `json:"id"`
+	Name  string `json:"name"`
+	Type  string `json:"type"` // "host", "service" or "metaservice"
+	Alias string `json:"alias,omitzero"`
+	FQDN  string `json:"fqdn,omitzero"`
+	// HostID is the host's own ID on a host row and the parent host's ID on a
+	// service row. On a metaservice row List returns the ID of an internal
+	// Centreon service here, not a host ID (seen on Centreon Web 25.10.20 and
+	// 26.10.2), so ignore it and use ID. GetMetaService leaves it zero.
 	HostID               int                       `json:"host_id,omitzero"`
 	ServiceID            int                       `json:"service_id,omitzero"`
 	MonitoringServerName string                    `json:"monitoring_server_name,omitzero"`
@@ -82,11 +87,12 @@ func (s *MonitoringResourceService) All(ctx context.Context, opts ...ListOption)
 }
 
 // monitoringResourceDetail is the wire shape of the per-id detail endpoints
-// GET /monitoring/resources/hosts/{id} and .../services/{sid}. On Centreon
-// 25.10.x the detail body differs from the list payload: it sends "in_downtime"
-// and "acknowledged" (not "is_in_downtime"/"is_acknowledged"), and omits
-// "host_id", "service_id", and "is_notification_enabled" at the top level.
-// The caller fills HostID and ServiceID from the request arguments.
+// GET /monitoring/resources/hosts/{id}, .../services/{sid} and
+// /monitoring/resources/metaservices/{id}. On Centreon 25.10.x the detail body
+// differs from the list payload: it sends "in_downtime" and "acknowledged" (not
+// "is_in_downtime"/"is_acknowledged"), and omits "host_id", "service_id", and
+// "is_notification_enabled" at the top level. For hosts and services the caller
+// fills HostID and ServiceID from the request arguments.
 type monitoringResourceDetail struct {
 	ID                   int                       `json:"id"`
 	Name                 string                    `json:"name"`
@@ -104,8 +110,8 @@ type monitoringResourceDetail struct {
 }
 
 // toResource maps a decoded detail payload onto a MonitoringResource. HostID and
-// ServiceID are left zero here; the caller sets them from the request arguments
-// because the detail endpoint omits them at the top level.
+// ServiceID are left zero here; for hosts and services the caller sets them from
+// the request arguments because the detail endpoint omits them at the top level.
 func (d *monitoringResourceDetail) toResource() *MonitoringResource {
 	return &MonitoringResource{
 		ID:                   d.ID,
@@ -157,6 +163,18 @@ func (s *MonitoringResourceService) GetService(ctx context.Context, hostID, serv
 	res.HostID = hostID
 	res.ServiceID = serviceID
 	return res, nil
+}
+
+// GetMetaService returns the monitoring resource for a specific meta-service.
+//
+// See GetHost for the detail-endpoint caveats. HostID and ServiceID stay zero
+// and Parent stays nil, because a meta-service has no host.
+func (s *MonitoringResourceService) GetMetaService(ctx context.Context, metaID int) (*MonitoringResource, error) {
+	var detail monitoringResourceDetail
+	if err := s.client.get(ctx, fmt.Sprintf("/monitoring/resources/metaservices/%d", metaID), &detail); err != nil {
+		return nil, err
+	}
+	return detail.toResource(), nil
 }
 
 // WithResourceTypes filters the /monitoring/resources listing by resource type.

@@ -4,22 +4,29 @@
 
 | Service | Methods |
 |---------|---------|
-| `Monitoring` (hosts and services together) | `List`, `All`, `GetHost`, `GetService` |
+| `Monitoring` (hosts, services and meta-services together) | `List`, `All`, `GetHost`, `GetService`, `GetMetaService` |
 | `MonitoringHosts` | `List`, `All`, `Get`, `StatusCounts`, `Services`, `Timeline` |
 | `MonitoringServices` | `List`, `All`, `StatusCounts`, `Timeline`, `Metrics` |
+| `MonitoringMetaServices` | `Metrics`, `Timeline` |
 | `MonitoringServerStatus` (poller health) | `List`, `All` |
-| `NotificationPolicies` | `GetForHost`, `GetForService` |
+| `NotificationPolicies` | `GetForHost`, `GetForService`, `GetForMetaService` |
 
 To list only problems, or only some groups, see [Resource status filters](querying.md#resource-status-filters).
 
 Behavior to know about, seen on Centreon 25.10:
 
-- `GetHost` and `GetService` do not report `NotificationEnabled`, which stays false, or extra fields such as `Severity` and `Icon`. Use `List` when you need them.
+- `GetHost`, `GetService` and `GetMetaService` do not report `NotificationEnabled`, which stays false, or extra fields such as `Severity` and `Icon`. Use `List` when you need them.
 - `Severity` and `Icon` are raw JSON, because their format has not been confirmed against a live server.
-- `Metrics` returns an empty result for a service without performance data. Centreon gives the same answer for a host or service that does not exist, so the two cannot be told apart.
+- `MonitoringServices.Metrics` returns an empty result for a service without performance data. Centreon gives the same answer for a host or service that does not exist, so the two cannot be told apart.
 - `CheckAttempt` is an `int` on `MonitoringHost` and a `string` on `MonitoringService`, as the API sends it.
 - `MonitoringServerStatus.LastAlive` is a Unix timestamp, and 0 when the poller has never reported.
 - Notification policy reads can fail with a 500 or 404 on some hosts. This is a Centreon defect.
+
+For meta-services, seen on Centreon 25.10 and 26.10:
+
+- To list them with their status, use `Monitoring.List` with `WithResourceTypes("metaservice")`. `HostID` on these rows is not a host ID, so ignore it.
+- `MonitoringMetaServices.Metrics` returns one page of the metrics the meta-service is computed from, each with its service and host. The rows are sorted by metric ID unless you pass `WithSort`. A meta-service ID that does not exist gives a 500, not a 404.
+- `NotificationPolicies.GetForMetaService` gives a 404 for a meta-service that is not activated or not yet exported to the poller.
 
 ## Downtimes
 

@@ -264,6 +264,44 @@ func TestMonitoringResourceService_GetService(t *testing.T) {
 	})
 }
 
+func TestMonitoringResourceService_GetMetaService(t *testing.T) {
+	mux, c := newTestMux(t)
+
+	mux.HandleFunc("GET /centreon/api/latest/monitoring/resources/metaservices/7", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"uuid":                   "m7",
+			"id":                     7,
+			"name":                   "avg-load",
+			"type":                   "metaservice",
+			"monitoring_server_name": "Central",
+			"parent":                 nil,
+			"status":                 map[string]any{"code": 3, "name": "UNKNOWN", "severity_code": 3, "type": 0},
+			"in_downtime":            true,
+			"acknowledged":           true,
+			"information":            "no data",
+			"tries":                  "1/3(S)",
+			"last_status_change":     "2026-12-22T08:47:22+00:00",
+			"calculation_type":       "average",
+		})
+	})
+
+	resource, err := c.Monitoring.GetMetaService(t.Context(), 7)
+	if err != nil {
+		t.Fatalf("GetMetaService: %v", err)
+	}
+
+	// HostID and ServiceID stay 0: a meta-service has neither.
+	checkMonitoringResource(t, "metaservice", resource, &MonitoringResource{
+		ID: 7, Name: "avg-load", Type: "metaservice", MonitoringServerName: "Central",
+		Status:           ResourceStatus{Code: 3, Name: "UNKNOWN", SeverityCode: 3},
+		IsInDowntime:     true,
+		IsAcknowledged:   true,
+		Information:      "no data",
+		Tries:            "1/3(S)",
+		LastStatusChange: "2026-12-22T08:47:22+00:00",
+	})
+}
+
 // TestMonitoringResource_RoundTrip verifies that the struct deserializes
 // correctly from the exact JSON the live Centreon API returns.
 func TestMonitoringResource_RoundTrip(t *testing.T) {
