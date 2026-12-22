@@ -162,11 +162,12 @@ func TestIntegration_OperationsDowntimeE2E(t *testing.T) {
 	}
 }
 
-// TestIntegration_OperationsAcknowledgeE2E schedules an acknowledgement on a live
-// host in a problem state and verifies it appears in the durable per-host
-// acknowledgement list. It skips when no host or no problem-state host exists,
-// and also skips if the host recovers mid-test (the engine then drops the
-// acknowledgement, which is an environment change rather than a client fault).
+// TestIntegration_OperationsAcknowledgeE2E acknowledges a live host in a problem
+// state, verifies that the acknowledgement appears in the durable per-host
+// acknowledgement list, and removes it again with Disacknowledge. It skips when
+// no host or no problem-state host exists, and also skips if the host recovers
+// mid-test (the engine then drops the acknowledgement, which is an environment
+// change rather than a client fault).
 func TestIntegration_OperationsAcknowledgeE2E(t *testing.T) {
 	client := newIntegrationClient(t)
 	host := findMonitoringHost(t, client, func(r *MonitoringResource) bool { return isHostProblem(r.Status) })
@@ -186,6 +187,8 @@ func TestIntegration_OperationsAcknowledgeE2E(t *testing.T) {
 		Resources: []ResourceRef{{Type: "host", ID: host.ID}},
 		Comment:   comment,
 		IsSticky:  true,
+		// Left nil, a stock server acknowledges the services of the host as well.
+		WithServices: new(false),
 	})
 	if err != nil {
 		t.Fatalf("Operations.Acknowledge on live host %d: want HTTP 204 (nil error), got %v", host.ID, err)
@@ -232,6 +235,27 @@ func TestIntegration_OperationsAcknowledgeE2E(t *testing.T) {
 			t.Skipf("host %d recovered during the test; realtime acknowledgement not applicable", host.ID)
 		}
 		failNotVisible(t, fmt.Sprintf("GetHost(%d).IsAcknowledged", host.ID), perr2)
+	}
+
+	err = client.Operations.Disacknowledge(ctx, &DisacknowledgeRequest{
+		Resources: []ResourceRef{{Type: "host", ID: host.ID}},
+	})
+	if err != nil {
+		t.Fatalf("Operations.Disacknowledge on live host %d: %v", host.ID, err)
+	}
+	cleared, perr3 := pollUntil(t, opsE2EPollTimeout, opsE2EPollInterval, func() (bool, error) {
+		res, err := client.Monitoring.GetHost(ctx, host.ID)
+		if err != nil {
+			return false, err
+		}
+		lastRes = res
+		return !res.IsAcknowledged, nil
+	})
+	if lastRes != nil && !isHostProblem(lastRes.Status) {
+		t.Skipf("host %d recovered during the test, which also clears the acknowledgement", host.ID)
+	}
+	if !cleared {
+		failNotVisible(t, fmt.Sprintf("GetHost(%d).IsAcknowledged false after Disacknowledge", host.ID), perr3)
 	}
 }
 

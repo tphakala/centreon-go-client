@@ -88,6 +88,9 @@ func TestNilRequestGuards(t *testing.T) {
 		{"Operations.Acknowledge", func(ctx context.Context) error {
 			return c.Operations.Acknowledge(ctx, nil)
 		}},
+		{"Operations.Disacknowledge", func(ctx context.Context) error {
+			return c.Operations.Disacknowledge(ctx, nil)
+		}},
 		{"Operations.Downtime", func(ctx context.Context) error {
 			return c.Operations.Downtime(ctx, nil)
 		}},

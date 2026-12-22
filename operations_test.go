@@ -2,7 +2,10 @@ package centreon
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
+	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -290,12 +293,164 @@ func TestOperationsService_Comment(t *testing.T) {
 	}
 }
 
-// All five resource-posting endpoints reject a null resources with HTTP 500
-// ("[resources] NULL value found, but an array is required") and accept an empty
-// array as a no-op, so a nil Resources must marshal to [] rather than null.
-// Acknowledge/Downtime/Check/Submit normalize via nilToEmpty; Comment is already
-// safe because it builds the slice with make(), and its test guards that a future
-// refactor cannot reintroduce the null.
+// TestOperationsService_AcknowledgeOptionalKeys pins the whole acknowledgement
+// object. The server replaces a missing with_services or force_active_checks with
+// its own setting, so nil must leave the key out and false must send it.
+func TestOperationsService_AcknowledgeOptionalKeys(t *testing.T) {
+	tests := []struct {
+		name string
+		req  AcknowledgeRequest
+		want map[string]any
+	}{
+		{
+			name: "nil leaves both keys out",
+			req:  AcknowledgeRequest{},
+			want: map[string]any{},
+		},
+		{
+			name: "false is sent",
+			req:  AcknowledgeRequest{WithServices: new(false), ForceActiveChecks: new(false)},
+			want: map[string]any{"with_services": false, "force_active_checks": false},
+		},
+		{
+			name: "with services only",
+			req:  AcknowledgeRequest{WithServices: new(true)},
+			want: map[string]any{"with_services": true},
+		},
+		{
+			name: "force active checks only",
+			req:  AcknowledgeRequest{ForceActiveChecks: new(true)},
+			want: map[string]any{"force_active_checks": true},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mux, c := newTestMux(t)
+			var got map[string]any
+			mux.HandleFunc("POST /centreon/api/latest/monitoring/resources/acknowledge", func(w http.ResponseWriter, r *http.Request) {
+				got = decodeBody(t, r)
+				w.WriteHeader(http.StatusNoContent)
+			})
+
+			tt.req.Comment = "x"
+			tt.req.IsNotifyContacts = true
+			if err := c.Operations.Acknowledge(t.Context(), &tt.req); err != nil {
+				t.Fatalf("Acknowledge: %v", err)
+			}
+			want := map[string]any{
+				"comment":               "x",
+				"is_notify_contacts":    true,
+				"is_persistent_comment": false,
+				"is_sticky":             false,
+			}
+			maps.Copy(want, tt.want)
+			if !reflect.DeepEqual(got["acknowledgement"], want) {
+				t.Errorf("acknowledgement = %v, want %v", got["acknowledgement"], want)
+			}
+		})
+	}
+}
+
+func TestOperationsService_Disacknowledge(t *testing.T) {
+	tests := []struct {
+		name string
+		req  DisacknowledgeRequest
+		want map[string]any
+	}{
+		{
+			name: "host, service and meta-service",
+			req: DisacknowledgeRequest{
+				Resources: []ResourceRef{
+					{Type: "host", ID: 1},
+					{Type: "service", ID: 2, Parent: &ParentRef{ID: 1}},
+					{Type: "metaservice", ID: 3},
+				},
+				WithServices: true,
+			},
+			want: map[string]any{
+				"disacknowledgement": map[string]any{"with_services": true},
+				"resources": []any{
+					map[string]any{"type": "host", "id": 1.0, "parent": nil},
+					map[string]any{"type": "service", "id": 2.0, "parent": map[string]any{"id": 1.0}},
+					map[string]any{"type": "metaservice", "id": 3.0, "parent": nil},
+				},
+			},
+		},
+		{
+			// Centreon answers HTTP 500 to a null resources and to a missing
+			// disacknowledgement.
+			name: "nil resources",
+			req:  DisacknowledgeRequest{},
+			want: map[string]any{
+				"disacknowledgement": map[string]any{"with_services": false},
+				"resources":          []any{},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mux, c := newTestMux(t)
+			var got map[string]any
+			mux.HandleFunc("DELETE /centreon/api/latest/monitoring/resources/acknowledgements", func(w http.ResponseWriter, r *http.Request) {
+				got = decodeBody(t, r)
+				w.WriteHeader(http.StatusNoContent)
+			})
+
+			if err := c.Operations.Disacknowledge(t.Context(), &tt.req); err != nil {
+				t.Fatalf("Disacknowledge: %v", err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("body = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestOperationsService_DowntimeWithServices pins that with_services goes out
+// only when set, so a request without it keeps the body it always had.
+func TestOperationsService_DowntimeWithServices(t *testing.T) {
+	for _, withServices := range []bool{false, true} {
+		t.Run(strconv.FormatBool(withServices), func(t *testing.T) {
+			mux, c := newTestMux(t)
+			var got map[string]any
+			mux.HandleFunc("POST /centreon/api/latest/monitoring/resources/downtime", func(w http.ResponseWriter, r *http.Request) {
+				got = decodeBody(t, r)
+				w.WriteHeader(http.StatusNoContent)
+			})
+
+			start := time.Date(2024, 1, 15, 8, 0, 0, 0, time.UTC)
+			err := c.Operations.Downtime(t.Context(), &DowntimeRequest{
+				Comment:      "x",
+				StartTime:    start,
+				EndTime:      start.Add(time.Hour),
+				WithServices: withServices,
+			})
+			if err != nil {
+				t.Fatalf("Downtime: %v", err)
+			}
+			want := map[string]any{
+				"comment":    "x",
+				"start_time": "2024-01-15T08:00:00Z",
+				"end_time":   "2024-01-15T09:00:00Z",
+				"is_fixed":   false,
+				"duration":   0.0,
+			}
+			if withServices {
+				want["with_services"] = true
+			}
+			if !reflect.DeepEqual(got["downtime"], want) {
+				t.Errorf("downtime = %v, want %v", got["downtime"], want)
+			}
+		})
+	}
+}
+
+// The bulk endpoints reject a null resources with HTTP 500 ("[resources] NULL
+// value found, but an array is required") and accept an empty array as a no-op,
+// so a nil Resources must marshal to [] rather than null. Comment is safe because
+// it builds the slice with make(), and its test guards that a future refactor
+// cannot reintroduce the null; the other methods normalize via nilToEmpty.
+// TestOperationsService_Disacknowledge has the nil case of Disacknowledge.
 
 func TestOperationsService_AcknowledgeNormalizesNilResources(t *testing.T) {
 	mux, c := newTestMux(t)
