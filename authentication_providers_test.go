@@ -217,15 +217,15 @@ func mappedProvider(fresh map[string]any, roles, groups []any) map[string]any {
 	return fresh
 }
 
-// jsonValue returns v as decoded JSON, so bodies compare without regard to key
-// order or Go types.
-func jsonValue(t *testing.T, v any) any {
+// asJSON returns v as decodeBody would decode it, so a fixture compares with a
+// request body.
+func asJSON(t *testing.T, v map[string]any) map[string]any {
 	t.Helper()
 	data, err := json.Marshal(v)
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	var out any
+	var out map[string]any
 	if err := json.Unmarshal(data, &out); err != nil {
 		t.Fatalf("Unmarshal: %v", err)
 	}
@@ -245,11 +245,9 @@ func checkReadStoreUpdate[T any](
 	mux.HandleFunc("GET "+route, func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, response)
 	})
-	var body any
+	var body map[string]any
 	mux.HandleFunc("PUT "+route, func(w http.ResponseWriter, r *http.Request) {
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Errorf("decode body: %v", err)
-		}
+		body = decodeBody(t, r)
 		w.WriteHeader(http.StatusNoContent)
 	})
 
@@ -274,7 +272,7 @@ func checkReadStoreUpdate[T any](
 	if !reflect.DeepEqual(loaded, read) {
 		t.Errorf("provider after Update = %#v, want it unchanged %#v", loaded, read)
 	}
-	if want := jsonValue(t, wantBody); !reflect.DeepEqual(body, want) {
+	if want := asJSON(t, wantBody); !reflect.DeepEqual(body, want) {
 		t.Errorf("PUT body = %v, want %v", body, want)
 	}
 	return read
@@ -357,9 +355,7 @@ func TestAuthProvider_Update_NilSlices(t *testing.T) {
 			mux, c := newTestMux(t)
 			var body map[string]any
 			mux.HandleFunc("PUT /centreon/api/latest/administration/authentication/providers/"+tt.name, func(w http.ResponseWriter, r *http.Request) {
-				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-					t.Errorf("decode body: %v", err)
-				}
+				body = decodeBody(t, r)
 				w.WriteHeader(http.StatusNoContent)
 			})
 			if err := tt.call(c); err != nil {
