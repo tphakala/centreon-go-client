@@ -135,6 +135,9 @@ func TestNilRequestGuards(t *testing.T) {
 			_, err := c.Tokens.Create(ctx, nil)
 			return err
 		}},
+		{"Vault.Update", func(ctx context.Context) error {
+			return c.Vault.Update(ctx, nil)
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

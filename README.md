@@ -17,7 +17,7 @@ The Centreon API takes some getting used to: updates are PATCH on one resource a
 - **Easy listing:** iterators that fetch pages on demand, and search filters you can combine.
 - **Session handling:** logs in again when a session expires, or uses an API token.
 - **Version aware:** detects the Centreon version and tells a missing endpoint from a missing resource.
-- **Careful with secrets:** API tokens, proxy passwords and login provider credentials are redacted when printed or logged.
+- **Careful with secrets:** API tokens, proxy passwords, login provider credentials and vault credentials are redacted when printed or logged.
 - **Standard library only:** no third-party runtime dependencies.
 
 ## Install

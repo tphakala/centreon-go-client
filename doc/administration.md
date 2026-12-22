@@ -1,6 +1,6 @@
 # Administration
 
-Values that hold a secret (`Token`, `ProxyConfiguration`, `OpenIDProvider`, `SAMLProvider`) redact it when printed or logged with `slog`. `json.Marshal` still writes it, so do not log them as JSON.
+Values that hold a secret (`Token`, `ProxyConfiguration`, `OpenIDProvider`, `SAMLProvider`, `UpdateVaultConfigurationRequest`) redact it when printed or logged with `slog`. `json.Marshal` still writes it, so do not log them as JSON.
 
 ## Platform
 
@@ -61,6 +61,22 @@ Up to v2.6.0 `Relations` were raw JSON, and writing back a provider as it was re
 `Proxy.Get` and `Proxy.Update` manage the proxy Centreon uses for outbound connections. An update replaces the whole configuration, and a nil field clears that setting.
 
 `Protocol` is read-only. Centreon 25.10 fails with a 500 when it is sent, so `Update` leaves it out.
+
+## Vault
+
+`Vault.Get`, `Vault.Update` and `Vault.Delete` manage the connection to the HashiCorp Vault that Centreon stores its secrets in. The endpoints exist only when the `vault` feature flag is on; without it every request fails with an error that satisfies `IsRouteNotFound`. They need an administrator; anyone else gets a 403. While no vault is configured, `Get` and `Delete` fail with a plain 404.
+
+```go
+err := client.Vault.Update(ctx, &centreon.UpdateVaultConfigurationRequest{
+	Address:  "vault.example.com", // no scheme, Centreon uses HTTPS
+	Port:     8200,
+	RootPath: "centreon",
+	RoleID:   os.Getenv("VAULT_ROLE_ID"),
+	SecretID: os.Getenv("VAULT_SECRET_ID"),
+})
+```
+
+An update creates or replaces the configuration, and always needs the credentials, which `Get` does not return. Centreon logs in to the vault first and answers 400 if that fails.
 
 ## Monitoring defaults
 
