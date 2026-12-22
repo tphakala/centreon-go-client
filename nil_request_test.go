@@ -110,6 +110,9 @@ func TestNilRequestGuards(t *testing.T) {
 		{"Notifications.Update", func(ctx context.Context) error {
 			return c.Notifications.Update(ctx, 1, nil)
 		}},
+		{"PlatformTopology.Register", func(ctx context.Context) error {
+			return c.PlatformTopology.Register(ctx, nil)
+		}},
 		{"Proxy.Update", func(ctx context.Context) error {
 			return c.Proxy.Update(ctx, nil)
 		}},

@@ -2,6 +2,7 @@ package centreon
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"iter"
 )
@@ -14,15 +15,37 @@ type UserFilter struct {
 	Order    int              `json:"order"`
 }
 
-// FilterCriteria represents a single criterion in a user filter.
-// The element field names below are a best-effort carryover and are not yet
-// verified against a populated filter on 25.10.x; only the plural container key
-// "criterias" is confirmed.
+// FilterCriteria represents a single criterion in a user filter. The fields were
+// checked live on Centreon Web 25.10.20 and 26.10.2.
 type FilterCriteria struct {
-	Name       string `json:"name"`
-	Type       string `json:"type"`
+	Name string `json:"name"`
+	Type string `json:"type"`
+	// Value is a string, an integer, an object, an array or null. The server
+	// refuses a boolean with HTTP 500.
 	Value      any    `json:"value"`
 	ObjectType string `json:"object_type,omitzero"`
+	// SearchData is nil when the criterion has none. Update replaces the whole
+	// filter, so leaving it out there erases what was stored.
+	SearchData *FilterSearchData `json:"search_data,omitzero"`
+}
+
+// FilterSearchData is the search data stored with a criterion.
+type FilterSearchData struct {
+	Field string `json:"field"`
+	ID    string `json:"id"`
+	Type  string `json:"type"`
+	// Values holds the selected values. The server requires the keys "id" (a
+	// string), "value" (a string) and "valueId" (an integer) in each, and stores
+	// any other key as it is.
+	Values []map[string]any `json:"values"`
+}
+
+// MarshalJSON writes nil Values as an empty array, because the server refuses
+// null.
+func (d FilterSearchData) MarshalJSON() ([]byte, error) {
+	type wire FilterSearchData // without this method, which would call itself
+	d.Values = nilToEmpty(d.Values)
+	return json.Marshal(wire(d))
 }
 
 // CreateUserFilterRequest is the request body for creating a user filter.

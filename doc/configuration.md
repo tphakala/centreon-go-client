@@ -237,4 +237,6 @@ Centreon 25.10 has no endpoint for changing users, so `Users.Update` fails there
 
 ### User filters
 
-`Update` replaces a filter, including its name. `Patch` only changes its position in the list. The fields of `FilterCriteria` have not been confirmed against a live server.
+`Update` replaces a filter, including its name and all criteria, so start from the criteria that `Get` returned. `Patch` only changes its position in the list.
+
+`SearchData` holds what some filters store next to the value of a criterion. An update without it erases it. Up to v2.6.0 the client did not read this field, so writing back a filter as it was read erased it.
