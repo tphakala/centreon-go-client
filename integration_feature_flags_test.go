@@ -224,3 +224,29 @@ func TestIntegration_Notifications(t *testing.T) {
 		t.Errorf("DeleteMany results = %+v, want 204 for %d and 404 for %d", results, id, bulkMissingID)
 	}
 }
+
+// TestIntegration_Vault checks the calls that need no vault: on a server without
+// a configuration, Get and Delete say so and an update that cannot log in is
+// refused. It changes nothing, and skips when a vault is configured.
+func TestIntegration_Vault(t *testing.T) {
+	c := newIntegrationClient(t)
+	ctx := t.Context()
+	_, err := c.Vault.Get(ctx)
+	skipIfRouteMissing(t, err, "vault")
+	if err == nil {
+		t.Skip("the server has a vault configuration; the test does not touch it")
+	}
+	requireStatus := func(call string, err error, want int) {
+		t.Helper()
+		if apiErr, ok := errors.AsType[*APIError](err); !ok || apiErr.HTTPStatus != want {
+			t.Fatalf("%s error = %v, want an *APIError with HTTP %d", call, err, want)
+		}
+	}
+	requireStatus("Get", err, http.StatusNotFound)
+	requireStatus("Delete", c.Vault.Delete(ctx), http.StatusNotFound)
+	requireStatus("Update", c.Vault.Update(ctx, &UpdateVaultConfigurationRequest{
+		Address: "127.0.0.1", Port: 1, RootPath: "it", RoleID: "it", SecretID: "it",
+	}), http.StatusBadRequest)
+	_, err = c.Vault.Get(ctx)
+	requireStatus("Get after a refused update", err, http.StatusNotFound)
+}
