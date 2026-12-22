@@ -4,13 +4,16 @@ package centreon
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Integration tests for the read-only configuration/platform/admin endpoints
-// added for issues #87, #97, #98, #99, #103, #105, #106. Each exercises the live decode
+// added for issues #87, #90, #97, #98, #99, #103, #105, #106. Each exercises the live decode
 // path against a real Centreon instance.
 
 func TestIntegration_PlatformFeatures(t *testing.T) {
@@ -328,5 +331,73 @@ func firstLookupName[T any](s *MonitoringLookupService[T], name func(*T) string)
 			return ""
 		}
 		return name(&resp.Result[0])
+	}
+}
+
+// TestIntegration_MetricHistory reads the last hour of the first service that
+// has metrics, and compares it with what Metrics reports now.
+func TestIntegration_MetricHistory(t *testing.T) {
+	client := newIntegrationClient(t)
+	end := time.Now()
+	start := end.Add(-time.Hour)
+
+	hostID, serviceID, metrics := firstServiceWithMetrics(t, client)
+	history, err := client.MonitoringServices.MetricHistory(t.Context(), hostID, serviceID, start, end)
+	if err != nil {
+		t.Fatalf("MetricHistory(%d, %d): %v", hostID, serviceID, err)
+	}
+	names := make(map[int]string, len(metrics))
+	for i := range metrics {
+		names[metrics[i].ID] = metrics[i].Name
+	}
+	for i := range history {
+		h := &history[i]
+		if !h.IsVirtual && names[h.ID] != h.Name {
+			t.Errorf("metric %d is %q, want %q as in Metrics", h.ID, h.Name, names[h.ID])
+		}
+		checkSampleTimes(t, h, start, end)
+	}
+
+	_, err = client.MonitoringServices.MetricHistory(t.Context(), hostID, 999999999, start, end)
+	if apiErr, ok := errors.AsType[*APIError](err); !ok || apiErr.HTTPStatus != http.StatusNotFound {
+		t.Errorf("MetricHistory of a missing service = %v, want an *APIError with HTTP 404", err)
+	}
+}
+
+// firstServiceWithMetrics looks for a service with performance data among the
+// first monitored services, and skips the test when there is none.
+func firstServiceWithMetrics(t *testing.T, client *Client) (hostID, serviceID int, metrics []Metric) {
+	t.Helper()
+	services, err := client.MonitoringServices.List(t.Context(), WithLimit(20))
+	if err != nil {
+		t.Fatalf("MonitoringServices.List: %v", err)
+	}
+	for i := range services.Result {
+		s := &services.Result[i]
+		metrics, err := client.MonitoringServices.Metrics(t.Context(), s.Host.ID, s.ID)
+		if err != nil {
+			t.Fatalf("Metrics(%d, %d): %v", s.Host.ID, s.ID, err)
+		}
+		if len(metrics) > 0 {
+			return s.Host.ID, s.ID, metrics
+		}
+	}
+	t.Skip("none of the first services has performance data")
+	return 0, 0, nil
+}
+
+// checkSampleTimes checks that the samples of h are in order and inside the
+// range, give or take one step of a minute at the end.
+func checkSampleTimes(t *testing.T, h *MetricHistory, start, end time.Time) {
+	t.Helper()
+	if len(h.Samples) == 0 {
+		t.Errorf("metric %q has no samples", h.Name)
+	}
+	prev := start
+	for _, s := range h.Samples {
+		if !s.Time.After(prev) || s.Time.After(end.Add(time.Minute)) {
+			t.Errorf("metric %q has a sample at %v, want it after %v and near or before %v", h.Name, s.Time, prev, end)
+		}
+		prev = s.Time
 	}
 }

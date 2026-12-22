@@ -104,7 +104,8 @@ func (s *MonitoringServiceService) Timeline(ctx context.Context, hostID, service
 	return &resp, err
 }
 
-// Metrics returns the performance metrics for a given service on a host.
+// Metrics returns the performance metrics for a given service on a host, with
+// their current values. For past values use MetricHistory.
 // The endpoint returns a plain JSON array, so there is no pagination and
 // no ListOption support.
 //
