@@ -3,13 +3,14 @@
 package centreon
 
 import (
+	"context"
 	"reflect"
 	"strings"
 	"testing"
 )
 
 // Integration tests for the read-only configuration/platform/admin endpoints
-// added for issues #87, #98, #99, #103, #105, #106. Each exercises the live decode
+// added for issues #87, #97, #98, #99, #103, #105, #106. Each exercises the live decode
 // path against a real Centreon instance.
 
 func TestIntegration_PlatformFeatures(t *testing.T) {
@@ -199,5 +200,135 @@ func TestIntegration_MonitoringMetaServices(t *testing.T) {
 	}
 	if _, err := client.NotificationPolicies.GetForMetaService(t.Context(), id); err != nil {
 		t.Errorf("NotificationPolicies.GetForMetaService(%d): %v", id, err)
+	}
+}
+
+// checkLookupRows lists a real-time lookup and passes each row to check. It
+// skips when the server has none.
+func checkLookupRows[T any](t *testing.T, list func(context.Context, ...ListOption) (*ListResponse[T], error), check func(*T) bool) {
+	t.Helper()
+	resp, err := list(t.Context())
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(resp.Result) == 0 {
+		t.Skip("the list is empty on this server")
+	}
+	for i := range resp.Result {
+		if !check(&resp.Result[i]) {
+			t.Errorf("row %d has an empty or wrong field: %+v", i, resp.Result[i])
+		}
+	}
+}
+
+func TestIntegration_MonitoringLookups(t *testing.T) {
+	client := newIntegrationClient(t)
+
+	category := func(c *MonitoringCategory) bool { return c.ID != 0 && c.Name != "" }
+	severity := func(kind string) func(*MonitoringSeverity) bool {
+		return func(s *MonitoringSeverity) bool {
+			return s.ID != 0 && s.Name != "" && s.Type == kind && s.Icon.ID != 0 && s.Icon.URL != ""
+		}
+	}
+	t.Run("host categories", func(t *testing.T) {
+		checkLookupRows(t, client.MonitoringHostCategories.List, category)
+	})
+	t.Run("service categories", func(t *testing.T) {
+		checkLookupRows(t, client.MonitoringServiceCategories.List, category)
+	})
+	t.Run("host groups", func(t *testing.T) {
+		checkLookupRows(t, client.MonitoringHostGroups.List, func(g *MonitoringHostGroup) bool { return g.ID != 0 && g.Name != "" })
+	})
+	t.Run("service groups", func(t *testing.T) {
+		checkLookupRows(t, client.MonitoringServiceGroups.List, func(g *MonitoringServiceGroup) bool { return g.ID != 0 && g.Name != "" })
+	})
+	t.Run("host severities", func(t *testing.T) {
+		checkLookupRows(t, client.MonitoringHostSeverities.List, severity("host"))
+	})
+	t.Run("service severities", func(t *testing.T) {
+		checkLookupRows(t, client.MonitoringServiceSeverities.List, severity("service"))
+	})
+	t.Run("service names", func(t *testing.T) {
+		checkLookupRows(t, client.MonitoringServiceNames.List, func(n *MonitoringServiceName) bool { return n.Name != "" })
+	})
+}
+
+// TestIntegration_MonitoringCount compares Count with the rows All yields for
+// the same filter, and checks that no filter counts everything.
+func TestIntegration_MonitoringCount(t *testing.T) {
+	client := newIntegrationClient(t)
+
+	everything, err := client.Monitoring.Count(t.Context())
+	if err != nil {
+		t.Fatalf("Count: %v", err)
+	}
+	if everything.Count != everything.Total {
+		t.Errorf("Count without a filter = %d of %d, want them equal", everything.Count, everything.Total)
+	}
+
+	hosts, err := client.Monitoring.Count(t.Context(), WithResourceTypes("host"))
+	if err != nil {
+		t.Fatalf("Count(host): %v", err)
+	}
+	rows := 0
+	for _, err := range client.Monitoring.All(t.Context(), WithResourceTypes("host"), WithLimit(100)) {
+		if err != nil {
+			t.Fatalf("All(host): %v", err)
+		}
+		rows++
+	}
+	wantInt(t, "Count(host)", hosts.Count, rows)
+	wantInt(t, "Count(host) total", hosts.Total, everything.Total)
+}
+
+// TestIntegration_MonitoringNameFilters takes a name from each lookup list and
+// checks that the matching filter finds a resource, and that a name nothing
+// uses finds none.
+func TestIntegration_MonitoringNameFilters(t *testing.T) {
+	client := newIntegrationClient(t)
+
+	count := func(t *testing.T, opt ListOption) int {
+		t.Helper()
+		n, err := client.Monitoring.Count(t.Context(), opt)
+		if err != nil {
+			t.Fatalf("Count: %v", err)
+		}
+		return n.Count
+	}
+	checkFilter := func(name string, filter func(...string) ListOption, firstName func(*testing.T) string) {
+		t.Run(name, func(t *testing.T) {
+			inUse := firstName(t)
+			if inUse == "" {
+				t.Skip("the lookup list is empty on this server")
+			}
+			if got := count(t, filter(inUse)); got == 0 {
+				t.Errorf("filter on %q matches nothing, want at least one resource", inUse)
+			}
+			if got := count(t, filter("no-such-name-in-use")); got != 0 {
+				t.Errorf("filter on an unused name matches %d resources, want 0", got)
+			}
+		})
+	}
+	checkFilter("host category", WithHostCategoryNames, firstLookupName(client.MonitoringHostCategories, func(c *MonitoringCategory) string { return c.Name }))
+	checkFilter("service category", WithServiceCategoryNames, firstLookupName(client.MonitoringServiceCategories, func(c *MonitoringCategory) string { return c.Name }))
+	checkFilter("host group", WithHostGroupNames, firstLookupName(client.MonitoringHostGroups, func(g *MonitoringHostGroup) string { return g.Name }))
+	checkFilter("service group", WithServiceGroupNames, firstLookupName(client.MonitoringServiceGroups, func(g *MonitoringServiceGroup) string { return g.Name }))
+	checkFilter("host severity", WithHostSeverityNames, firstLookupName(client.MonitoringHostSeverities, func(s *MonitoringSeverity) string { return s.Name }))
+	checkFilter("service severity", WithServiceSeverityNames, firstLookupName(client.MonitoringServiceSeverities, func(s *MonitoringSeverity) string { return s.Name }))
+}
+
+// firstLookupName returns a function that reads the name of the first row of a
+// lookup list, or "" when the list is empty.
+func firstLookupName[T any](s *MonitoringLookupService[T], name func(*T) string) func(*testing.T) string {
+	return func(t *testing.T) string {
+		t.Helper()
+		resp, err := s.List(t.Context(), WithLimit(1))
+		if err != nil {
+			t.Fatalf("List: %v", err)
+		}
+		if len(resp.Result) == 0 {
+			return ""
+		}
+		return name(&resp.Result[0])
 	}
 }

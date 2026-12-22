@@ -57,11 +57,11 @@ resp, err := client.Hosts.List(ctx, centreon.WithSearch(filter))
 | `Rg` | regular expression |
 | `And`, `Or` | combine filters |
 
-Commands and connectors on Centreon 26.10 accept only a subset of these, described [below](#commands-and-connectors-on-centreon-2610). Field names depend on the endpoint. For example, `Hosts.List` takes `name`, while `Monitoring.List` takes `host.name`. With a name the endpoint does not know, `Hosts.List` returns an error, but `Monitoring.List` ignores the condition and returns unfiltered results. The [Centreon API documentation](https://docs-api.centreon.com/api/centreon-web/) lists the fields for each endpoint.
+Commands and connectors on Centreon 26.10 accept only a subset of these, described [below](#commands-and-connectors-on-centreon-2610). Field names depend on the endpoint. For example, `Hosts.List` takes `name`, while `Monitoring.List` takes `host.name`. With a name the endpoint does not know, `Hosts.List` returns an error, but `Monitoring.List` and `Monitoring.Count` ignore the condition and return unfiltered results. The [Centreon API documentation](https://docs-api.centreon.com/api/centreon-web/) lists the fields for each endpoint.
 
 ## Resource status filters
 
-`Monitoring.List` and `Monitoring.All` also accept filters by name:
+`Monitoring.List`, `Monitoring.All` and `Monitoring.Count` also accept filters by name:
 
 ```go
 resp, err := client.Monitoring.List(ctx,
@@ -78,14 +78,15 @@ Prefer these to searching by numeric status code, because hosts and services sha
 | `WithResourceTypes` | `host`, `service`, `metaservice` |
 | `WithStatuses` | `OK`, `UP`, `WARNING`, `DOWN`, `CRITICAL`, `UNREACHABLE`, `UNKNOWN`, `PENDING` |
 | `WithStatusTypes` | `hard`, `soft` |
-| `WithStates` | `unhandled_problems`, `resources_problems`, `in_downtime`, `acknowledged`, `in_flapping`, `all` |
+| `WithStates` | `unhandled_problems`, `resources_problems`, `in_downtime`, `acknowledged`, `in_flapping` |
 | `WithHostGroupNames`, `WithServiceGroupNames` | group names |
 | `WithHostCategoryNames`, `WithServiceCategoryNames` | category names |
+| `WithHostSeverityNames`, `WithServiceSeverityNames` | severity names |
 | `WithMonitoringServerNames` | poller names |
 
 Calling the same option again adds values. `WithArrayFilter(key, values...)` sends any other filter of this kind.
 
-These filters follow the Centreon source code and have not yet been confirmed against a live server.
+Centreon answers a type, status or state that is not in this table with an error. The [real-time lookup lists](monitoring.md#real-time-status) return the group, category and severity names in use.
 
 ## Commands and connectors on Centreon 26.10
 

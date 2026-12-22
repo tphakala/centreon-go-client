@@ -55,16 +55,17 @@ type MonitoringResource struct {
 	HasPassiveChecksEnabled bool    `json:"has_passive_checks_enabled"`
 	NotificationEnabled     bool    `json:"is_notification_enabled"`
 
-	// Severity and Icon are nullable nested objects. On the validation box
-	// (Centreon 25.10.16) both are JSON null for every resource, so their
-	// populated object shape could not be live-verified. They are modeled as
-	// *json.RawMessage, not a typed struct, so the client asserts no unverified
-	// wire shape: a caller holding a populated instance decodes the raw bytes
-	// itself. A JSON null and an absent key both decode to a nil pointer; a
-	// present object decodes to a non-nil pointer to its raw bytes. The pointer
-	// (rather than a bare json.RawMessage) keeps MonitoringResource comparable.
-	// A typed model can replace this in a follow-up once a populated shape is
-	// captured live.
+	// Severity and Icon are objects, or nil when the server sends null or
+	// nothing. They are raw JSON because they were added before a populated
+	// object had been seen, and changing the type would break callers. The
+	// pointer (rather than a bare json.RawMessage) keeps MonitoringResource
+	// comparable.
+	//
+	// Severity holds id, name, level, type (the number 0 for a service, 1 for a
+	// host) and icon. Its id is internal to the monitoring database, not the
+	// configuration ID that MonitoringHostSeverities and
+	// MonitoringServiceSeverities return (seen on Centreon Web 25.10.20 and
+	// 26.10.2). A populated Icon has not been seen.
 	Severity *json.RawMessage `json:"severity"`
 	Icon     *json.RawMessage `json:"icon"`
 }
@@ -84,6 +85,49 @@ func (s *MonitoringResourceService) List(ctx context.Context, opts ...ListOption
 // All returns an iterator over all monitoring resources.
 func (s *MonitoringResourceService) All(ctx context.Context, opts ...ListOption) iter.Seq2[*MonitoringResource, error] {
 	return all(ctx, s.List, opts)
+}
+
+// MonitoringResourceCount is the result of MonitoringResourceService.Count.
+type MonitoringResourceCount struct {
+	// Count is the number of resources that match the filters.
+	Count int `json:"count"`
+	// Total is the number of all resources the user can see.
+	Total int `json:"total"`
+}
+
+// Count returns how many monitoring resources match the filters, without
+// fetching them. It takes the same options as List. WithPage, WithLimit and
+// WithSort do not change a count, so they are ignored.
+//
+// The count is always exact. Centreon also has a faster mode, but it stops
+// counting at 1000 (DbReadResourceRepository.php:62, Centreon Web 25.10.20), so
+// Count does not use it. An exact count with a search can take several seconds on
+// a large installation, according to the comment above that line.
+//
+// As with List, Centreon ignores a search on a field it does not know, and the
+// count then covers every resource. A type it does not know gives an *APIError
+// with HTTP 500 (seen on Centreon Web 25.10.20 and 26.10.2).
+func (s *MonitoringResourceService) Count(ctx context.Context, opts ...ListOption) (*MonitoringResourceCount, error) {
+	o := applyOptions(opts)
+	o.Page, o.Limit, o.SortBy = 0, 0, nil
+	q, err := o.queryParams()
+	if err != nil {
+		return nil, err
+	}
+	// Both parameters are required; Centreon answers HTTP 422 without them.
+	if !q.Has("search") {
+		q.Set("search", "{}")
+	}
+	q.Set("all_pages", "true")
+
+	var resp struct {
+		Count int  `json:"count"`
+		Meta  Meta `json:"meta"`
+	}
+	if err := s.client.get(ctx, "/monitoring/resources/count?"+q.Encode(), &resp); err != nil {
+		return nil, err
+	}
+	return &MonitoringResourceCount{Count: resp.Count, Total: resp.Meta.Total}, nil
 }
 
 // monitoringResourceDetail is the wire shape of the per-id detail endpoints
@@ -192,75 +236,78 @@ func (s *MonitoringResourceService) GetMetaService(ctx context.Context, metaID i
 	return detail.toResource(), nil
 }
 
-// WithResourceTypes filters the /monitoring/resources listing by resource type.
-// It emits the "types" query parameter. Allowed values: host, service,
-// metaservice. Verified against centreon-web FindResourcesRequestValidator.php
-// source, not yet against a live instance.
+// The With* filters below apply to MonitoringResourceService.List, All and
+// Count. The parameter names were checked on Centreon Web 25.10.20 and 26.10.2,
+// and the allowed values are those of FindResourcesRequestValidator.php:87-111
+// in both versions. Any other value gives an *APIError with HTTP 500.
+
+// WithResourceTypes filters monitoring resources by type. It emits the "types"
+// query parameter. Allowed values: host, service, metaservice.
 func WithResourceTypes(types ...string) ListOption {
 	return WithArrayFilter("types", types...)
 }
 
-// WithStatuses filters the /monitoring/resources listing by status. It emits the
-// "statuses" query parameter. Allowed values: OK, UP, WARNING, DOWN, CRITICAL,
-// UNREACHABLE, UNKNOWN, PENDING. Verified against centreon-web
-// FindResourcesRequestValidator.php source, not yet against a live instance.
+// WithStatuses filters monitoring resources by status. It emits the "statuses"
+// query parameter. Allowed values: OK, UP, WARNING, DOWN, CRITICAL,
+// UNREACHABLE, UNKNOWN, PENDING.
 func WithStatuses(statuses ...string) ListOption {
 	return WithArrayFilter("statuses", statuses...)
 }
 
-// WithStatusTypes filters the /monitoring/resources listing by status type. It
-// emits the "status_types" query parameter. Allowed values: hard, soft.
-// Verified against centreon-web FindResourcesRequestValidator.php source, not
-// yet against a live instance.
+// WithStatusTypes filters monitoring resources by status type. It emits the
+// "status_types" query parameter. Allowed values: hard, soft.
 func WithStatusTypes(statusTypes ...string) ListOption {
 	return WithArrayFilter("status_types", statusTypes...)
 }
 
-// WithStates filters the /monitoring/resources listing by state. It emits the
-// "states" query parameter. Allowed values: unhandled_problems,
-// resources_problems, in_downtime, acknowledged, in_flapping, all. Verified
-// against centreon-web FindResourcesRequestValidator.php source, not yet against
-// a live instance.
+// WithStates filters monitoring resources by state. It emits the "states" query
+// parameter. Allowed values: unhandled_problems, resources_problems,
+// in_downtime, acknowledged, in_flapping. For resources in any state, leave the
+// option out.
 func WithStates(states ...string) ListOption {
 	return WithArrayFilter("states", states...)
 }
 
-// WithHostGroupNames filters the /monitoring/resources listing by host group
-// name. It emits the "hostgroup_names" query parameter. Verified against
-// centreon-web FindResourcesRequestValidator.php source, not yet against a live
-// instance.
+// WithHostGroupNames filters monitoring resources by host group name. It emits
+// the "hostgroup_names" query parameter. Services match through their host.
 func WithHostGroupNames(names ...string) ListOption {
 	return WithArrayFilter("hostgroup_names", names...)
 }
 
-// WithServiceGroupNames filters the /monitoring/resources listing by service
-// group name. It emits the "servicegroup_names" query parameter. Verified
-// against centreon-web FindResourcesRequestValidator.php source, not yet against
-// a live instance.
+// WithServiceGroupNames filters monitoring resources by service group name. It
+// emits the "servicegroup_names" query parameter.
 func WithServiceGroupNames(names ...string) ListOption {
 	return WithArrayFilter("servicegroup_names", names...)
 }
 
-// WithHostCategoryNames filters the /monitoring/resources listing by host
-// category name. It emits the "host_category_names" query parameter. Verified
-// against centreon-web FindResourcesRequestValidator.php source, not yet against
-// a live instance.
+// WithHostCategoryNames filters monitoring resources by host category name. It
+// emits the "host_category_names" query parameter. Services match through their
+// host.
 func WithHostCategoryNames(names ...string) ListOption {
 	return WithArrayFilter("host_category_names", names...)
 }
 
-// WithServiceCategoryNames filters the /monitoring/resources listing by service
-// category name. It emits the "service_category_names" query parameter. Verified
-// against centreon-web FindResourcesRequestValidator.php source, not yet against
-// a live instance.
+// WithServiceCategoryNames filters monitoring resources by service category
+// name. It emits the "service_category_names" query parameter.
 func WithServiceCategoryNames(names ...string) ListOption {
 	return WithArrayFilter("service_category_names", names...)
 }
 
-// WithMonitoringServerNames filters the /monitoring/resources listing by
-// monitoring server (poller) name. It emits the "monitoring_server_names" query
-// parameter. Verified against centreon-web FindResourcesRequestValidator.php
-// source, not yet against a live instance.
+// WithHostSeverityNames filters monitoring resources by host severity name. It
+// emits the "host_severity_names" query parameter. Services match through their
+// host.
+func WithHostSeverityNames(names ...string) ListOption {
+	return WithArrayFilter("host_severity_names", names...)
+}
+
+// WithServiceSeverityNames filters monitoring resources by service severity
+// name. It emits the "service_severity_names" query parameter.
+func WithServiceSeverityNames(names ...string) ListOption {
+	return WithArrayFilter("service_severity_names", names...)
+}
+
+// WithMonitoringServerNames filters monitoring resources by monitoring server
+// (poller) name. It emits the "monitoring_server_names" query parameter.
 func WithMonitoringServerNames(names ...string) ListOption {
 	return WithArrayFilter("monitoring_server_names", names...)
 }
