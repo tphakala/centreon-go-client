@@ -53,13 +53,14 @@ type MonitoringServiceName struct {
 // Client.MonitoringHostGroups. The names they return are the values the
 // WithHostGroupNames family of filters takes.
 //
-// IDs are the configuration IDs. A category or group is listed only when a
-// monitored resource uses it, and a severity only when it has an icon
-// (DbReadSeverityRepository.php, Centreon Web 25.10.20).
+// IDs are the configuration IDs. A category, group or severity is listed only
+// when a monitored resource uses it. WithSearch takes the fields "name" and
+// "id", and only "name" for Client.MonitoringServiceNames. A field the endpoint
+// does not know gives an *APIError with HTTP 500. All of this was seen on
+// Centreon Web 25.10.20 and 26.10.2.
 //
-// WithSearch takes the fields "name" and "id", and only "name" for
-// Client.MonitoringServiceNames. A field the endpoint does not know gives an
-// *APIError with HTTP 500 (seen on Centreon Web 25.10.20 and 26.10.2).
+// A severity without an icon is not listed either
+// (DbReadSeverityRepository.php, Centreon Web 25.10.20).
 type MonitoringLookupService[T any] struct {
 	client *Client
 	path   string

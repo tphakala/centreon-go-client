@@ -71,14 +71,15 @@ func WithSort(sortBy map[string]string) ListOption {
 }
 
 // WithArrayFilter adds a dedicated name-based array filter for the
-// /monitoring/resources listing and its count. Values accumulate across calls with the
-// same key. Centreon sends these as statuses=["OK","WARNING"] (a scalar
-// param holding a JSON array), so they cannot be expressed via WithSearch.
-// Prefer the typed helpers (WithStatuses, WithResourceTypes, ...) for known
-// filters; use this for filters the typed helpers do not cover. No other
-// endpoint takes these filters. Do not pass a reserved key (page, limit, search,
-// sort_by); those are owned by WithPage/WithLimit/WithSearch/WithSort, and a
-// colliding array filter would override the value they set.
+// /monitoring/resources listing and its count. Values accumulate across calls
+// with the same key. Centreon sends these as statuses=["OK","WARNING"] (a
+// scalar param holding a JSON array), so they cannot be expressed via
+// WithSearch. Prefer the typed helpers (WithStatuses, WithResourceTypes, ...)
+// for known filters; use this for filters the typed helpers do not cover. The
+// other List methods do not take these filters. Do not pass a reserved key
+// (page, limit, search, sort_by); those are owned by
+// WithPage/WithLimit/WithSearch/WithSort, and a colliding array filter would
+// override the value they set.
 func WithArrayFilter(key string, values ...string) ListOption {
 	return func(o *ListOptions) {
 		if len(values) == 0 {

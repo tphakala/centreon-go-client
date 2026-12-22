@@ -100,9 +100,9 @@ type MonitoringResourceCount struct {
 // WithSort do not change a count, so they are ignored.
 //
 // The count is always exact. Centreon also has a faster mode, but it stops
-// counting at 1000 (DbReadResourceRepository.php:62, Centreon Web 25.10.20), so
-// Count does not use it. An exact count with a search can take several seconds on
-// a large installation, according to the comment above that line.
+// counting at 1000, so Count does not use it. By Centreon's own estimate an
+// exact count with a free-text search can take 10 to 15 seconds
+// (DbReadResourceRepository.php:55-62, Centreon Web 25.10.20).
 //
 // As with List, Centreon ignores a search on a field it does not know, and the
 // count then covers every resource. A type it does not know gives an *APIError
@@ -239,7 +239,8 @@ func (s *MonitoringResourceService) GetMetaService(ctx context.Context, metaID i
 // The With* filters below apply to MonitoringResourceService.List, All and
 // Count. The parameter names were checked on Centreon Web 25.10.20 and 26.10.2,
 // and the allowed values are those of FindResourcesRequestValidator.php:87-111
-// in both versions. Any other value gives an *APIError with HTTP 500.
+// in both versions. A type, status, status type or state outside them gives an
+// *APIError with HTTP 500.
 
 // WithResourceTypes filters monitoring resources by type. It emits the "types"
 // query parameter. Allowed values: host, service, metaservice.

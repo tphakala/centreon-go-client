@@ -79,6 +79,15 @@ type Client struct {
 	// (/monitoring/servers), distinct from the configuration-side
 	// MonitoringServers (/configuration/monitoring-servers).
 	MonitoringServerStatus *MonitoringServerStatusService
+	Operations             *OperationsService
+	Users                  *UserService
+	ContactGroups          *ContactGroupService
+	ContactTemplates       *ContactTemplateService
+	UserFilters            *UserFilterService
+	TimePeriods            *TimePeriodService
+	NotificationPolicies   *NotificationPolicyService
+	Downtimes              *DowntimeService
+	Acknowledgements       *AcknowledgementService
 
 	// Real-time lookup lists: the categories, groups, severities and service
 	// names in use on monitored resources. HostCategories, HostGroups,
@@ -90,16 +99,6 @@ type Client struct {
 	MonitoringHostSeverities    *MonitoringLookupService[MonitoringSeverity]
 	MonitoringServiceSeverities *MonitoringLookupService[MonitoringSeverity]
 	MonitoringServiceNames      *MonitoringLookupService[MonitoringServiceName]
-
-	Operations           *OperationsService
-	Users                *UserService
-	ContactGroups        *ContactGroupService
-	ContactTemplates     *ContactTemplateService
-	UserFilters          *UserFilterService
-	TimePeriods          *TimePeriodService
-	NotificationPolicies *NotificationPolicyService
-	Downtimes            *DowntimeService
-	Acknowledgements     *AcknowledgementService
 
 	AgentConfigurations               *AgentConfigurationService
 	AdditionalConnectorConfigurations *AdditionalConnectorConfigurationService
