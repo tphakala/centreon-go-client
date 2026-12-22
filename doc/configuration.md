@@ -169,7 +169,7 @@ Exceptions are read as `[]TimePeriodException` and written as `[]TimePeriodExcep
 
 ### Resource access rules
 
-A rule gives contacts and contact groups access to the resources its dataset filters select. The endpoints exist only when the `resource_access_management` feature flag is on; without it every call fails with an error that satisfies `IsRouteNotFound`.
+A rule gives contacts and contact groups access to the resources its dataset filters select. The endpoints exist only when the `resource_access_management` feature flag is on; without it every request fails with an error that satisfies `IsRouteNotFound`.
 
 `Get` returns contacts and resources with their names, and `Update` takes IDs. `ToUpdateRequest` converts one to the other:
 
@@ -188,7 +188,7 @@ Two things in a `DatasetFilterRequest` can give more access than you meant:
 - An empty `Resources` selects **every** object of the type for `host`, `hostgroup`, `servicegroup` and `image_folder`. To catch a forgotten list, `Create` and `Update` return an error for a nil `Resources`, except with the type `all`; to select every object, pass `[]int{}`.
 - A nested filter does **not** narrow the one around it. Centreon gives access to what the innermost filter selects. A `hostgroup` filter with a nested `host` filter whose `Resources` is empty gives access to every host, not to the hosts of the group. For those, use the `hostgroup` filter alone.
 
-On the versions this was checked on (25.10.20 and 26.10.2), an object that was deleted after the rule was written stays in the rule with an empty name, and `Update` fails with a 500 until its ID is taken out. If it is the last ID of a filter, remove the whole entry from `DatasetFilters`, with the filters nested in it.
+On the versions this was checked on (25.10.20 and 26.10.2), an object that was deleted after the rule was written stays in the rule with an empty name, and `Update` fails with a 500 until its ID is taken out. If it is the last ID of a filter, replace the whole entry in `DatasetFilters` with one that selects what the rule should still give access to: an emptied list, or a filter taken out of the middle, can change what the rule grants.
 
 ### Dashboards
 

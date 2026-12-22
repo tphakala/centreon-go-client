@@ -146,11 +146,14 @@ type PatchResourceAccessRuleRequest struct {
 // request that replaces it with the same content, for changing part of it.
 //
 // It keeps the IDs of objects that no longer exist, and Update refuses those
-// with HTTP 500. Take such an ID out of Resources before the update, but not
-// when it is the last one: an empty Resources can select every object of the
-// type (see DatasetFilterRequest). Remove the whole entry from DatasetFilters
-// then, with every filter nested in it. Removing only a nested filter makes the
-// one around it the innermost, which can give more access.
+// with HTTP 500. Take such an ID out of Resources before the update.
+//
+// When it is the last ID of a filter, replace the whole entry in DatasetFilters
+// with one that selects what the rule should still give access to. Leaving
+// Resources empty can select every object of the type, removing only that filter
+// can give more or less access than before, because the innermost filter is the
+// one that counts (see DatasetFilterRequest), and removing the entry takes away
+// what its other filters gave. The server refuses a rule with no entry left.
 func (r *ResourceAccessRuleDetail) ToUpdateRequest() *UpdateResourceAccessRuleRequest {
 	contactIDs := make([]int, len(r.Contacts.Values))
 	for i, c := range r.Contacts.Values {
@@ -224,7 +227,7 @@ func (f *DatasetFilterRequest) body() (*DatasetFilterRequest, error) {
 // groups access to sets of resources.
 //
 // The routes exist only when the resource_access_management feature flag is on,
-// which PlatformService.Features reports. Without it every method returns an
+// which PlatformService.Features reports. Without it every request fails with an
 // error that satisfies IsRouteNotFound. Checked live on Centreon 25.10.20 and
 // 26.10.2 with an administrator's token.
 type ResourceAccessRuleService struct {
