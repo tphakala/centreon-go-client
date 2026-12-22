@@ -2341,10 +2341,11 @@ func TestIntegration_ResourceNotFound_NotRoute(t *testing.T) {
 // compares the row count with the server's total. It checks the real wire shape
 // (on 26.10 the view and its next link, on older versions the legacy meta), so
 // a server change that makes the client read a non-last page as the last one
-// shows up as missing rows. On Centreon 25.10.20 the service categories
-// endpoint ignores page and limit and returns every row (checked live), so it
-// also covers a server that serves more rows than asked. It does not reproduce
-// #137: no live endpoint has been seen to serve fewer rows than asked.
+// shows up as missing rows. On Centreon 25.10.20 and 26.10.2 the service
+// categories endpoint ignores page and limit and returns every row (checked
+// live), so it also covers a server that serves more rows than asked. It does
+// not reproduce #137: no live endpoint has been seen to serve fewer rows than
+// asked.
 func TestIntegration_CollectionsAllPages(t *testing.T) {
 	client := newIntegrationClient(t)
 	ctx := t.Context()

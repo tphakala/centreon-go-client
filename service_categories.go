@@ -31,14 +31,24 @@ type ServiceCategoryService struct {
 	client *Client
 }
 
-// List returns a paginated list of service categories.
+// List returns the service categories that match the search filter.
+//
+// Centreon ignores WithPage and WithLimit on this endpoint: every request
+// returns the whole collection, while Meta.Page and Meta.Limit repeat the
+// values asked for. Asking for page 2 therefore returns the same rows as page
+// 1. Use All, which yields each category once, or call List once. WithSearch
+// works. WithSort fails with an *APIError carrying HTTP 500 (checked with id,
+// name, alias and is_activated), so sort the result on the client side. All of
+// this was observed on Centreon Web 25.10.20 and 26.10.2.
 func (s *ServiceCategoryService) List(ctx context.Context, opts ...ListOption) (*ListResponse[ServiceCategory], error) {
 	var resp ListResponse[ServiceCategory]
 	err := s.client.list(ctx, "/configuration/services/categories", opts, &resp)
 	return &resp, err
 }
 
-// All returns an iterator over all service categories.
+// All returns an iterator over all service categories. It yields each category
+// once, in a single request, although the server ignores the page size. WithSort
+// fails here as it does in List.
 func (s *ServiceCategoryService) All(ctx context.Context, opts ...ListOption) iter.Seq2[*ServiceCategory, error] {
 	return all(ctx, s.List, opts)
 }
