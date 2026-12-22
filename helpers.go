@@ -20,3 +20,13 @@ func ptrNilToEmpty[T any](p *[]T) *[]T {
 	}
 	return p
 }
+
+// namedRefIDs returns the IDs of refs. The result is never nil, so it marshals
+// to `[]` for an empty list.
+func namedRefIDs(refs []NamedRef) []int {
+	ids := make([]int, len(refs))
+	for i, r := range refs {
+		ids[i] = r.ID
+	}
+	return ids
+}

@@ -26,11 +26,12 @@ Every resource below also has `List` and `All`.
 | `Users` | - | - | PATCH, see [Users](#users) | - |
 | `Connectors` | `Get` (all versions) | - | - | - |
 | `MetaServices` | `Get` | - | - | - |
+| `ResourceAccessRules` ([feature flag](client.md#supporting-several-centreon-versions)) | `Get` | yes | PUT, and `Patch` for the name, description and enabled state | yes |
 | `MonitoringServers`, `Icons`, `GraphTemplates`, `AccessGroups`, `ContactGroups`, `ContactTemplates` | - | - | - | - |
 
 `Get` on hosts, services and their templates returns the full configuration, including custom macros. On versions before 25.10 it fails with a 404; use `GetByID` for the shorter list form, or `Services.ListByHost` for services.
 
-`Services` and `HostGroups` also have bulk operations, see [Bulk operations](#bulk-operations).
+`Services`, `HostGroups` and `ResourceAccessRules` also have bulk operations, see [Bulk operations](#bulk-operations).
 
 On Centreon Cloud these reads and the template lists return fewer fields. The check, notification and inheritance toggles that only an on-premises server sends are pointers, and read nil there.
 
@@ -72,7 +73,7 @@ err = client.MonitoringServers.GenerateAndReloadAll(ctx)         // all pollers
 
 ## Bulk operations
 
-`Services.DeleteMany`, `HostGroups.DeleteMany`, `HostGroups.Duplicate` and `Commands.Duplicate` act on several objects in one request. The server answers HTTP 200 with one entry per outcome, so a failure in one entry does not fail the call. Each method returns one `BulkResult` per entry, in the order the server sent them, and a `*BulkError` when any entry was not successful. A nil error means every entry succeeded. `Status` is the entry's own HTTP status, and `OK` reports whether it is 2xx.
+`Services.DeleteMany`, `HostGroups.DeleteMany`, `ResourceAccessRules.DeleteMany`, `HostGroups.Duplicate` and `Commands.Duplicate` act on several objects in one request. The server answers HTTP 200 with one entry per outcome, so a failure in one entry does not fail the call. Each method returns one `BulkResult` per entry, in the order the server sent them, and a `*BulkError` when any entry was not successful. A nil error means every entry succeeded. `Status` is the entry's own HTTP status, and `OK` reports whether it is 2xx.
 
 ```go
 results, err := client.Services.DeleteMany(ctx, 41, 42, 43)
@@ -86,13 +87,13 @@ if bulkErr, ok := errors.AsType[*centreon.BulkError](err); ok {
 _ = results // every entry, including the failed ones
 ```
 
-`ID` is the object the entry's `Href` names. For `Services.DeleteMany`, `HostGroups.DeleteMany` and `HostGroups.Duplicate` that is the object you asked about, so you can match a result to your input. For `Commands.Duplicate` it is the new copy, and 0 for an entry that is not a copy. An entry whose `Href` carries no ID has ID 0.
+`ID` is the object the entry's `Href` names. For the `DeleteMany` methods and `HostGroups.Duplicate` that is the object you asked about, so you can match a result to your input. For `Commands.Duplicate` it is the new copy, and 0 for an entry that is not a copy. An entry whose `Href` carries no ID has ID 0.
 
 An empty ID list, and a `HostGroups.Duplicate` count below 1, return an error before any request is sent. A 404 entry in a delete means the object does not exist, which includes one an earlier call already deleted, so repeating a `DeleteMany` fails.
 
 `HostGroups.Duplicate(ctx, ids, count)` makes `count` copies of each group. The response does not return the copies' IDs. On Centreon 25.10.20 a copy is named `<name>_<n>` with the smallest free `n` from 1, and keeps the alias and the host links. To find the copies one call made, compare the groups `HostGroups.All` yields before the call with those it yields after: a search on the name also returns copies an earlier call made, and in an `Lk` pattern `_` matches any character. Calling `Duplicate` again makes further copies.
 
-The bulk and deploy calls on services and host groups were checked on Centreon 25.10.20 and 26.10.2. `Commands.Duplicate` needs Centreon 26.10 or later.
+The bulk and deploy calls on services, host groups and resource access rules were checked on Centreon 25.10.20 and 26.10.2. `Commands.Duplicate` needs Centreon 26.10 or later.
 
 ### Deploying services
 
@@ -165,6 +166,29 @@ Exceptions are read as `[]TimePeriodException` and written as `[]TimePeriodExcep
 
 - The settings that depend on the type are raw JSON (`json.RawMessage`): `Configuration` for agents (`telegraf`, `centreon-agent`) and `Parameters` for connectors (`vmware_v6`). Only `Get` returns them.
 - When updating a `vmware_v6` connector, each entry in `vcenters` needs the `id` the server gave it, or `null` for a new one.
+
+### Resource access rules
+
+A rule gives contacts and contact groups access to the resources its dataset filters select. The endpoints exist only when the `resource_access_management` feature flag is on; without it every call fails with an error that satisfies `IsRouteNotFound`.
+
+`Get` returns contacts and resources with their names, and `Update` takes IDs. `ToUpdateRequest` converts one to the other:
+
+```go
+rule, err := client.ResourceAccessRules.Get(ctx, ruleID)
+if err != nil {
+	log.Fatal(err)
+}
+req := rule.ToUpdateRequest()
+req.Contacts.IDs = append(req.Contacts.IDs, contactID)
+err = client.ResourceAccessRules.Update(ctx, ruleID, req)
+```
+
+Two things in a `DatasetFilterRequest` can give more access than you meant:
+
+- An empty `Resources` selects **every** object of the type for `host`, `hostgroup`, `servicegroup` and `image_folder`. To catch a forgotten list, `Create` and `Update` return an error for a nil `Resources`, except with the type `all`; to select every object, pass `[]int{}`.
+- A nested filter does **not** narrow the one around it. Centreon gives access to what the innermost filter selects. A `hostgroup` filter with a nested `host` filter whose `Resources` is empty gives access to every host, not to the hosts of the group. For those, use the `hostgroup` filter alone.
+
+On the versions this was checked on (25.10.20 and 26.10.2), an object that was deleted after the rule was written stays in the rule with an empty name, and `Update` fails with a 500 until its ID is taken out. If it is the last ID of a filter, remove the whole entry from `DatasetFilters`, with the filters nested in it.
 
 ### Dashboards
 

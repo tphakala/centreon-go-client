@@ -119,4 +119,4 @@ if err == nil && features.IsEnabled("notification") {
 }
 ```
 
-An unknown flag counts as disabled.
+An unknown flag counts as disabled. `ResourceAccessRules` needs `resource_access_management`.
