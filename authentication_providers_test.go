@@ -208,12 +208,38 @@ func TestAuthProvider_Update_SendsBody(t *testing.T) {
 	}
 }
 
-// mappedProvider returns fresh with a contact template and with the given
-// relations in both mappings.
-func mappedProvider(fresh map[string]any, roles, groups []any) map[string]any {
+// configuredProvider returns fresh, an OpenID or SAML provider, with the given
+// relations in both mappings and with non-zero settings, endpoints and lists that
+// differ from each other, so that a value lost or swapped on the way shows.
+func configuredProvider(t *testing.T, fresh map[string]any, roles, groups []any) map[string]any {
+	t.Helper()
+	section := func(key string, values map[string]any) {
+		m, ok := fresh[key].(map[string]any)
+		if !ok {
+			t.Fatalf("fixture has no %s object", key)
+		}
+		maps.Copy(m, values)
+	}
+	section("roles_mapping", map[string]any{
+		"is_enabled": true, "apply_only_first_role": true, "attribute_path": "roles.path", "relations": roles,
+	})
+	section("groups_mapping", map[string]any{"is_enabled": true, "attribute_path": "groups.path", "relations": groups})
+	section("authentication_conditions", map[string]any{
+		"is_enabled": true, "attribute_path": "conditions.path", "authorized_values": []any{"value"},
+	})
 	fresh["contact_template"] = map[string]any{"id": 19, "name": "tmpl"}
-	fresh["roles_mapping"].(map[string]any)["relations"] = roles   //nolint:forcetypeassert // test fixture
-	fresh["groups_mapping"].(map[string]any)["relations"] = groups //nolint:forcetypeassert // test fixture
+	// Only OpenID has endpoints and these lists.
+	if _, ok := fresh["connection_scopes"]; ok {
+		fresh["connection_scopes"] = []any{"openid"}
+		for _, key := range []string{"roles_mapping", "groups_mapping", "authentication_conditions"} {
+			section(key, map[string]any{
+				"endpoint": map[string]any{"type": "custom_endpoint", "custom_endpoint": "/" + key},
+			})
+		}
+		section("authentication_conditions", map[string]any{
+			"trusted_client_addresses": []any{"10.0.0.1"}, "blacklist_client_addresses": []any{"10.0.0.2"},
+		})
+	}
 	return fresh
 }
 
@@ -278,7 +304,7 @@ func checkReadStoreUpdate[T any](
 	return read
 }
 
-// TestAuthProvider_ReadStoreUpdate checks that a provider with mappings survives
+// TestAuthProvider_ReadStoreUpdate checks that a configured provider survives
 // read, store, load and update. The server returns the group of a relation as an
 // object and takes it as an ID; everything else goes back as it was read.
 func TestAuthProvider_ReadStoreUpdate(t *testing.T) {
@@ -298,10 +324,31 @@ func TestAuthProvider_ReadStoreUpdate(t *testing.T) {
 	}
 	wantGroups := []AuthenticationGroupRelation{{GroupValue: "grp", ContactGroup: NamedRef{ID: 3, Name: "Guest"}}}
 
+	t.Run("local", func(t *testing.T) {
+		provider := map[string]any{"password_security_policy": map[string]any{
+			"password_min_length": 12, "has_uppercase": true, "has_lowercase": false,
+			"has_number": true, "has_special_character": false, "attempts": 5, "blocking_duration": 900,
+			"password_expiration":       map[string]any{"expiration_delay": 604800, "excluded_users": []any{"svc"}},
+			"delay_before_new_password": 3600, "can_reuse_passwords": true,
+		}}
+		checkReadStoreUpdate(t, "/centreon/api/latest/administration/authentication/providers/local", provider, provider,
+			func(c *Client) (*LocalProvider, error) { return c.Authentication.GetLocal(t.Context()) },
+			func(c *Client, p *LocalProvider) error { return c.Authentication.UpdateLocal(t.Context(), p) })
+	})
+	t.Run("web-sso", func(t *testing.T) {
+		provider := map[string]any{
+			"is_active": true, "is_forced": false, "login_header_attribute": "HTTP_AUTH_USER",
+			"trusted_client_addresses": []any{"10.0.0.1"}, "blacklist_client_addresses": []any{"10.0.0.2"},
+			"pattern_matching_login": "/@.*/", "pattern_replace_login": nil,
+		}
+		checkReadStoreUpdate(t, "/centreon/api/latest/administration/authentication/providers/web-sso", provider, provider,
+			func(c *Client) (*WebSSOProvider, error) { return c.Authentication.GetWebSSO(t.Context()) },
+			func(c *Client, p *WebSSOProvider) error { return c.Authentication.UpdateWebSSO(t.Context(), p) })
+	})
 	t.Run("openid", func(t *testing.T) {
 		got := checkReadStoreUpdate(t, "/centreon/api/latest/administration/authentication/providers/openid",
-			mappedProvider(openIDFreshBox(), readRoles, readGroups),
-			mappedProvider(openIDFreshBox(), writeRoles, writeGroups),
+			configuredProvider(t, openIDFreshBox(), readRoles, readGroups),
+			configuredProvider(t, openIDFreshBox(), writeRoles, writeGroups),
 			func(c *Client) (*OpenIDProvider, error) { return c.Authentication.GetOpenID(t.Context()) },
 			func(c *Client, p *OpenIDProvider) error { return c.Authentication.UpdateOpenID(t.Context(), p) })
 		if !slices.Equal(got.RolesMapping.Relations, wantRoles) {
@@ -313,8 +360,8 @@ func TestAuthProvider_ReadStoreUpdate(t *testing.T) {
 	})
 	t.Run("saml", func(t *testing.T) {
 		got := checkReadStoreUpdate(t, "/centreon/api/latest/administration/authentication/providers/saml",
-			mappedProvider(samlFreshBox("cert"), readRoles, readGroups),
-			mappedProvider(samlFreshBox("cert"), writeRoles, writeGroups),
+			configuredProvider(t, samlFreshBox("cert"), readRoles, readGroups),
+			configuredProvider(t, samlFreshBox("cert"), writeRoles, writeGroups),
 			func(c *Client) (*SAMLProvider, error) { return c.Authentication.GetSAML(t.Context()) },
 			func(c *Client, p *SAMLProvider) error { return c.Authentication.UpdateSAML(t.Context(), p) })
 		if !slices.Equal(got.RolesMapping.Relations, wantRoles) {
@@ -327,16 +374,31 @@ func TestAuthProvider_ReadStoreUpdate(t *testing.T) {
 }
 
 // TestAuthProvider_Update_NilSlices checks that a nil slice is sent as an empty
-// array, because the update schemas type every list as an array.
+// array, because the update schemas type every list as an array, and that the
+// caller's provider keeps the nil.
 func TestAuthProvider_Update_NilSlices(t *testing.T) {
 	tests := []struct {
-		name  string
-		call  func(*Client) error
+		name string
+		// call updates a zero provider and returns it with a second zero one.
+		call  func(*Client) (updated, zero any, err error)
 		paths []string
 	}{
 		{
+			"local",
+			func(c *Client) (updated, zero any, err error) {
+				p := &LocalProvider{}
+				err = c.Authentication.UpdateLocal(t.Context(), p)
+				return p, &LocalProvider{}, err
+			},
+			[]string{"password_security_policy.password_expiration.excluded_users"},
+		},
+		{
 			"openid",
-			func(c *Client) error { return c.Authentication.UpdateOpenID(t.Context(), &OpenIDProvider{}) },
+			func(c *Client) (updated, zero any, err error) {
+				p := &OpenIDProvider{}
+				err = c.Authentication.UpdateOpenID(t.Context(), p)
+				return p, &OpenIDProvider{}, err
+			},
 			[]string{
 				"connection_scopes", "roles_mapping.relations", "groups_mapping.relations",
 				"authentication_conditions.authorized_values",
@@ -346,8 +408,21 @@ func TestAuthProvider_Update_NilSlices(t *testing.T) {
 		},
 		{
 			"saml",
-			func(c *Client) error { return c.Authentication.UpdateSAML(t.Context(), &SAMLProvider{}) },
+			func(c *Client) (updated, zero any, err error) {
+				p := &SAMLProvider{}
+				err = c.Authentication.UpdateSAML(t.Context(), p)
+				return p, &SAMLProvider{}, err
+			},
 			[]string{"roles_mapping.relations", "groups_mapping.relations", "authentication_conditions.authorized_values"},
+		},
+		{
+			"web-sso",
+			func(c *Client) (updated, zero any, err error) {
+				p := &WebSSOProvider{}
+				err = c.Authentication.UpdateWebSSO(t.Context(), p)
+				return p, &WebSSOProvider{}, err
+			},
+			[]string{"trusted_client_addresses", "blacklist_client_addresses"},
 		},
 	}
 	for _, tt := range tests {
@@ -358,8 +433,12 @@ func TestAuthProvider_Update_NilSlices(t *testing.T) {
 				body = decodeBody(t, r)
 				w.WriteHeader(http.StatusNoContent)
 			})
-			if err := tt.call(c); err != nil {
+			updated, zero, err := tt.call(c)
+			if err != nil {
 				t.Fatalf("Update: %v", err)
+			}
+			if !reflect.DeepEqual(updated, zero) {
+				t.Errorf("provider after Update = %#v, want it unchanged", updated)
 			}
 			for _, path := range tt.paths {
 				var v any = body

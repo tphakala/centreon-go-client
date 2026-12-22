@@ -68,8 +68,8 @@ func TestIntegration_AuthenticationProviders(t *testing.T) {
 }
 
 // TestIntegration_AuthenticationProviderRelations maps a role and a group on the
-// OpenID and SAML providers, then reads each provider and writes it back. The
-// mappings stay disabled and the original provider is restored afterwards.
+// OpenID and SAML providers, then reads each provider and writes it back. It does
+// not enable the mappings, and restores the original provider afterwards.
 func TestIntegration_AuthenticationProviderRelations(t *testing.T) {
 	c := newIntegrationClient(t)
 	accessGroups, err := c.AccessGroups.List(t.Context(), WithLimit(1))

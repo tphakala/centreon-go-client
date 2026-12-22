@@ -71,7 +71,11 @@ func (s *AuthenticationProviderService) UpdateLocal(ctx context.Context, req *Lo
 	if req == nil {
 		return errors.New("centreon: nil LocalProvider")
 	}
-	return s.client.put(ctx, authProvidersBase+"/local", req)
+	// Normalize on a copy so the caller's struct is left unmodified.
+	body := *req
+	expiration := &body.PasswordSecurityPolicy.PasswordExpiration
+	expiration.ExcludedUsers = nilToEmpty(expiration.ExcludedUsers)
+	return s.client.put(ctx, authProvidersBase+"/local", &body)
 }
 
 // ---- mapping relations ----
@@ -493,5 +497,9 @@ func (s *AuthenticationProviderService) UpdateWebSSO(ctx context.Context, req *W
 	if req == nil {
 		return errors.New("centreon: nil WebSSOProvider")
 	}
-	return s.client.put(ctx, authProvidersBase+"/web-sso", req)
+	// Normalize on a copy so the caller's struct is left unmodified.
+	body := *req
+	body.TrustedClientAddresses = nilToEmpty(body.TrustedClientAddresses)
+	body.BlacklistClientAddresses = nilToEmpty(body.BlacklistClientAddresses)
+	return s.client.put(ctx, authProvidersBase+"/web-sso", &body)
 }
