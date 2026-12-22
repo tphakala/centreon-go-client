@@ -26,12 +26,13 @@ Every resource below also has `List` and `All`.
 | `Users` | - | - | PATCH, see [Users](#users) | - |
 | `Connectors` | `Get` (all versions) | - | - | - |
 | `MetaServices` | `Get` | - | - | - |
+| `Notifications` ([feature flag](client.md#supporting-several-centreon-versions)) | `Get` | yes | PUT, and `Patch` to activate or deactivate | yes |
 | `ResourceAccessRules` ([feature flag](client.md#supporting-several-centreon-versions)) | `Get` | yes | PUT, and `Patch` for the name, description and enabled state | yes |
 | `MonitoringServers`, `Icons`, `GraphTemplates`, `AccessGroups`, `ContactGroups`, `ContactTemplates` | - | - | - | - |
 
 `Get` on hosts, services and their templates returns the full configuration, including custom macros. On versions before 25.10 it fails with a 404; use `GetByID` for the shorter list form, or `Services.ListByHost` for services.
 
-`Services`, `HostGroups` and `ResourceAccessRules` also have bulk operations, see [Bulk operations](#bulk-operations).
+`Services`, `HostGroups`, `Notifications` and `ResourceAccessRules` also have bulk operations, see [Bulk operations](#bulk-operations).
 
 On Centreon Cloud these reads and the template lists return fewer fields. The check, notification and inheritance toggles that only an on-premises server sends are pointers, and read nil there.
 
@@ -73,7 +74,7 @@ err = client.MonitoringServers.GenerateAndReloadAll(ctx)         // all pollers
 
 ## Bulk operations
 
-`Services.DeleteMany`, `HostGroups.DeleteMany`, `ResourceAccessRules.DeleteMany`, `HostGroups.Duplicate` and `Commands.Duplicate` act on several objects in one request. The server answers HTTP 200 with one entry per outcome, so a failure in one entry does not fail the call. Each method returns one `BulkResult` per entry, in the order the server sent them, and a `*BulkError` when any entry was not successful. A nil error means every entry succeeded. `Status` is the entry's own HTTP status, and `OK` reports whether it is 2xx.
+`Services.DeleteMany`, `HostGroups.DeleteMany`, `Notifications.DeleteMany`, `ResourceAccessRules.DeleteMany`, `HostGroups.Duplicate` and `Commands.Duplicate` act on several objects in one request. The server answers HTTP 200 with one entry per outcome, so a failure in one entry does not fail the call. Each method returns one `BulkResult` per entry, in the order the server sent them, and a `*BulkError` when any entry was not successful. A nil error means every entry succeeded. `Status` is the entry's own HTTP status, and `OK` reports whether it is 2xx.
 
 ```go
 results, err := client.Services.DeleteMany(ctx, 41, 42, 43)
@@ -93,7 +94,7 @@ An empty ID list, and a `HostGroups.Duplicate` count below 1, return an error be
 
 `HostGroups.Duplicate(ctx, ids, count)` makes `count` copies of each group. The response does not return the copies' IDs. On Centreon 25.10.20 a copy is named `<name>_<n>` with the smallest free `n` from 1, and keeps the alias and the host links. To find the copies one call made, compare the groups `HostGroups.All` yields before the call with those it yields after: a search on the name also returns copies an earlier call made, and in an `Lk` pattern `_` matches any character. Calling `Duplicate` again makes further copies.
 
-The bulk and deploy calls on services, host groups and resource access rules were checked on Centreon 25.10.20 and 26.10.2. `Commands.Duplicate` needs Centreon 26.10 or later.
+The bulk and deploy calls on services, host groups, notifications and resource access rules were checked on Centreon 25.10.20 and 26.10.2. `Commands.Duplicate` needs Centreon 26.10 or later.
 
 ### Deploying services
 
@@ -166,6 +167,34 @@ Exceptions are read as `[]TimePeriodException` and written as `[]TimePeriodExcep
 
 - The settings that depend on the type are raw JSON (`json.RawMessage`): `Configuration` for agents (`telegraf`, `centreon-agent`) and `Parameters` for connectors (`vmware_v6`). Only `Get` returns them.
 - When updating a `vmware_v6` connector, each entry in `vcenters` needs the `id` the server gave it, or `null` for a new one.
+
+### Notifications
+
+`Notifications` manages the notifications that Centreon sends about events on host groups and service groups. The endpoints exist only when the `notification` feature flag is on; without it every request fails with an error that satisfies `IsRouteNotFound`. `NotificationPolicies` is something else: it reports who is notified about one host or service.
+
+```go
+id, err := client.Notifications.Create(ctx, &centreon.CreateNotificationRequest{
+	Name:         "linux servers down",
+	TimePeriodID: timePeriodID,
+	Users:        []int{contactID},
+	Messages: []centreon.NotificationMessage{
+		{Channel: "Email", Subject: "Host problem", Message: "A Linux server has a problem."},
+	},
+	Resources: []centreon.NotificationResourceRequest{{
+		Type:   "hostgroup",
+		IDs:    []int{hostGroupID},
+		Events: centreon.NotificationHostDown | centreon.NotificationHostUnreachable,
+		// Also notify on the services of those hosts.
+		Extra: &centreon.NotificationResourceExtra{EventServices: centreon.NotificationServiceCritical},
+	}},
+})
+```
+
+`Events` takes the `NotificationHost` constants on a `hostgroup` and the `NotificationService` ones on a `servicegroup`. A new notification is active unless `IsActivated` points to false.
+
+List the contacts to notify in `Users`. With only `ContactGroups` set, Centreon lists no email recipients for the notification, even when the group has members (seen on 25.10.20 and 26.10.2).
+
+To change one, read it and convert it with `ToUpdateRequest`, as for [resource access rules](#resource-access-rules). `UpdateNotificationRequest.IsActivated` is always sent, so a request you build yourself deactivates the notification unless you set it.
 
 ### Resource access rules
 

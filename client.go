@@ -86,8 +86,10 @@ type Client struct {
 	UserFilters            *UserFilterService
 	TimePeriods            *TimePeriodService
 	NotificationPolicies   *NotificationPolicyService
-	Downtimes              *DowntimeService
-	Acknowledgements       *AcknowledgementService
+	// Notifications needs the notification feature flag.
+	Notifications    *NotificationService
+	Downtimes        *DowntimeService
+	Acknowledgements *AcknowledgementService
 
 	// Real-time lookup lists: the categories, groups, severities and service
 	// names in use on monitored resources. HostCategories, HostGroups,
@@ -195,6 +197,7 @@ func NewClient(baseURL string, opts ...Option) (*Client, error) {
 	c.UserFilters = &UserFilterService{client: c}
 	c.TimePeriods = &TimePeriodService{client: c}
 	c.NotificationPolicies = &NotificationPolicyService{client: c}
+	c.Notifications = &NotificationService{client: c}
 	c.Downtimes = &DowntimeService{client: c}
 	c.Acknowledgements = &AcknowledgementService{client: c}
 	c.AgentConfigurations = &AgentConfigurationService{client: c}

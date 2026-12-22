@@ -35,6 +35,8 @@ fmt.Println(len(resp.Result), "of", resp.Meta.Total)
 
 `ServiceCategories.List` is an exception: Centreon ignores `WithPage` and `WithLimit` there and returns every category in each response, and it answers `WithSort` with a 500 (seen on 25.10.20 and 26.10.2). Use `All`, or call `List` once, and sort on your side. `WithSearch` works.
 
+`Notifications.List` ignores `WithSort` and returns the rows in no promised order (seen on 25.10.20 and 26.10.2).
+
 ## Search filters
 
 ```go
