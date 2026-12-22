@@ -66,3 +66,24 @@ func TestNotificationPolicyService_GetForService(t *testing.T) {
 		t.Errorf("len(ContactGroups) = %d, want 0", len(np.ContactGroups))
 	}
 }
+
+func TestNotificationPolicyService_GetForMetaService(t *testing.T) {
+	mux, c := newTestMux(t)
+
+	mux.HandleFunc("GET /centreon/api/latest/configuration/metaservices/7/notification-policy", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"contacts":                []map[string]any{},
+			"contact_groups":          []map[string]any{{"id": 2, "name": "admins"}},
+			"is_notification_enabled": true,
+		})
+	})
+
+	np, err := c.NotificationPolicies.GetForMetaService(t.Context(), 7)
+	if err != nil {
+		t.Fatalf("GetForMetaService: %v", err)
+	}
+	wantBool(t, "IsNotificationEnabled", np.IsNotificationEnabled, true)
+	if len(np.ContactGroups) != 1 || np.ContactGroups[0].Name != "admins" {
+		t.Errorf("ContactGroups = %+v, want one group named admins", np.ContactGroups)
+	}
+}

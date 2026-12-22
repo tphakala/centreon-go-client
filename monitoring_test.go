@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"reflect"
 	"testing"
 )
 
@@ -64,6 +65,24 @@ func checkMonitoringResourceState(t *testing.T, label string, got, want *Monitor
 	}
 	if got.LastStatusChange != want.LastStatusChange {
 		t.Errorf("%s.LastStatusChange = %q, want %q", label, got.LastStatusChange, want.LastStatusChange)
+	}
+	if got.IsInFlapping != want.IsInFlapping {
+		t.Errorf("%s.IsInFlapping = %v, want %v", label, got.IsInFlapping, want.IsInFlapping)
+	}
+	if got.HasActiveChecksEnabled != want.HasActiveChecksEnabled {
+		t.Errorf("%s.HasActiveChecksEnabled = %v, want %v", label, got.HasActiveChecksEnabled, want.HasActiveChecksEnabled)
+	}
+	if got.HasPassiveChecksEnabled != want.HasPassiveChecksEnabled {
+		t.Errorf("%s.HasPassiveChecksEnabled = %v, want %v", label, got.HasPassiveChecksEnabled, want.HasPassiveChecksEnabled)
+	}
+	if got.Duration != want.Duration {
+		t.Errorf("%s.Duration = %q, want %q", label, got.Duration, want.Duration)
+	}
+	if got.LastCheck != want.LastCheck {
+		t.Errorf("%s.LastCheck = %q, want %q", label, got.LastCheck, want.LastCheck)
+	}
+	if !reflect.DeepEqual(got.PerformanceData, want.PerformanceData) {
+		t.Errorf("%s.PerformanceData = %v, want %v", label, got.PerformanceData, want.PerformanceData)
 	}
 	if got.NotificationEnabled != want.NotificationEnabled {
 		t.Errorf("%s.NotificationEnabled = %v, want %v", label, got.NotificationEnabled, want.NotificationEnabled)
@@ -240,6 +259,9 @@ func TestMonitoringResourceService_GetService(t *testing.T) {
 			"information":        "OK - rta 0.5ms lost 0%",
 			"tries":              "1/3 (H)",
 			"last_status_change": "2026-04-01T08:00:00+03:00",
+			"flapping":           false,
+			"active_checks":      false,
+			"passive_checks":     true,
 		})
 	})
 
@@ -261,6 +283,58 @@ func TestMonitoringResourceService_GetService(t *testing.T) {
 		Tries:            "1/3 (H)",
 		LastStatusChange: "2026-04-01T08:00:00+03:00",
 		// NotificationEnabled stays false: the detail endpoint omits it.
+		HasPassiveChecksEnabled: true,
+	})
+}
+
+func TestMonitoringResourceService_GetMetaService(t *testing.T) {
+	mux, c := newTestMux(t)
+
+	mux.HandleFunc("GET /centreon/api/latest/monitoring/resources/metaservices/7", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"uuid":                   "m7",
+			"id":                     7,
+			"name":                   "avg-load",
+			"type":                   "metaservice",
+			"monitoring_server_name": "Central",
+			"parent":                 nil,
+			"status":                 map[string]any{"code": 3, "name": "UNKNOWN", "severity_code": 3, "type": 0},
+			"in_downtime":            true,
+			"acknowledged":           true,
+			"information":            "no data",
+			"tries":                  "1/3(S)",
+			"last_status_change":     "2026-12-22T08:47:22+00:00",
+			"calculation_type":       "average",
+			"flapping":               true,
+			"active_checks":          true,
+			"passive_checks":         false,
+			"duration":               "9m 45s",
+			"performance_data":       "value=1",
+			"last_check":             "2026-12-22T08:48:07+00:00",
+		})
+	})
+
+	resource, err := c.Monitoring.GetMetaService(t.Context(), 7)
+	if err != nil {
+		t.Fatalf("GetMetaService: %v", err)
+	}
+
+	// HostID and ServiceID stay 0: a meta-service has neither. LastCheck stays
+	// empty: the detail endpoint sends it in another format than List.
+	perfData := "value=1"
+	checkMonitoringResource(t, "metaservice", resource, &MonitoringResource{
+		ID: 7, Name: "avg-load", Type: "metaservice", MonitoringServerName: "Central",
+		Status:           ResourceStatus{Code: 3, Name: "UNKNOWN", SeverityCode: 3},
+		IsInDowntime:     true,
+		IsAcknowledged:   true,
+		Information:      "no data",
+		Tries:            "1/3(S)",
+		LastStatusChange: "2026-12-22T08:47:22+00:00",
+
+		IsInFlapping:           true,
+		HasActiveChecksEnabled: true,
+		Duration:               "9m 45s",
+		PerformanceData:        &perfData,
 	})
 }
 
@@ -312,12 +386,14 @@ func TestMonitoringResource_RoundTrip(t *testing.T) {
 			ID: 5643, Name: "Report_test_server", Type: "host",
 			Status: ResourceStatus{Code: 0, Name: "UP", SeverityCode: 5},
 		},
-		Status:              ResourceStatus{Code: 2, Name: "CRITICAL", SeverityCode: 1},
-		IsAcknowledged:      true,
-		Information:         "CRITICAL - Unexpected output: ...",
-		Tries:               "2/2 (H)",
-		LastStatusChange:    "2026-03-27T15:44:27+02:00",
-		NotificationEnabled: true,
+		Status:                  ResourceStatus{Code: 2, Name: "CRITICAL", SeverityCode: 1},
+		IsAcknowledged:          true,
+		Information:             "CRITICAL - Unexpected output: ...",
+		Tries:                   "2/2 (H)",
+		LastStatusChange:        "2026-03-27T15:44:27+02:00",
+		NotificationEnabled:     true,
+		HasActiveChecksEnabled:  true,
+		HasPassiveChecksEnabled: true,
 	})
 }
 

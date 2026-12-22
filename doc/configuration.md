@@ -25,6 +25,7 @@ Every resource below also has `List` and `All`.
 | `UserFilters` | `Get` | yes | PUT, and `Patch` to reorder | yes |
 | `Users` | - | - | PATCH, see [Users](#users) | - |
 | `Connectors` | `Get` (all versions) | - | - | - |
+| `MetaServices` | `Get` | - | - | - |
 | `MonitoringServers`, `Icons`, `GraphTemplates`, `AccessGroups`, `ContactGroups`, `ContactTemplates` | - | - | - | - |
 
 `Get` on hosts, services and their templates returns the full configuration, including custom macros. On versions before 25.10 it fails with a 404; use `GetByID` for the shorter list form, or `Services.ListByHost` for services.

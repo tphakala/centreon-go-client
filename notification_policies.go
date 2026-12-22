@@ -5,7 +5,8 @@ import (
 	"fmt"
 )
 
-// NotificationPolicy represents the notification policy for a host or service.
+// NotificationPolicy represents the notification policy for a host, service or
+// meta-service.
 type NotificationPolicy struct {
 	IsNotificationEnabled bool           `json:"is_notification_enabled"`
 	Contacts              []User         `json:"contacts,omitzero"`
@@ -56,6 +57,19 @@ func (s *NotificationPolicyService) GetForHost(ctx context.Context, hostID int) 
 func (s *NotificationPolicyService) GetForService(ctx context.Context, hostID, serviceID int) (*NotificationPolicy, error) {
 	var np NotificationPolicy
 	if err := s.client.get(ctx, fmt.Sprintf("/configuration/hosts/%d/services/%d/notification-policy", hostID, serviceID), &np); err != nil {
+		return nil, err
+	}
+	return &np, nil
+}
+
+// GetForMetaService returns the notification policy for the given meta-service ID.
+//
+// Centreon answers HTTP 404 ("Meta service not found") for a meta-service that
+// is not activated or not yet exported to the monitoring engine, the same as for
+// one that does not exist (seen on Centreon 25.10.20 and 26.10.2).
+func (s *NotificationPolicyService) GetForMetaService(ctx context.Context, metaID int) (*NotificationPolicy, error) {
+	var np NotificationPolicy
+	if err := s.client.get(ctx, fmt.Sprintf("/configuration/metaservices/%d/notification-policy", metaID), &np); err != nil {
 		return nil, err
 	}
 	return &np, nil

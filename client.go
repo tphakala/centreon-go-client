@@ -59,21 +59,22 @@ type Client struct {
 	// the same pattern as loginSem. Initialized in NewClient.
 	versionSem chan struct{}
 
-	MonitoringServers  *MonitoringServerService
-	Commands           *CommandService
-	Hosts              *HostService
-	HostGroups         *HostGroupService
-	HostCategories     *HostCategoryService
-	HostSeverities     *HostSeverityService
-	HostTemplates      *HostTemplateService
-	Services           *ServiceService
-	ServiceGroups      *ServiceGroupService
-	ServiceCategories  *ServiceCategoryService
-	ServiceSeverities  *ServiceSeverityService
-	ServiceTemplates   *ServiceTemplateService
-	Monitoring         *MonitoringResourceService
-	MonitoringHosts    *MonitoringHostService
-	MonitoringServices *MonitoringServiceService
+	MonitoringServers      *MonitoringServerService
+	Commands               *CommandService
+	Hosts                  *HostService
+	HostGroups             *HostGroupService
+	HostCategories         *HostCategoryService
+	HostSeverities         *HostSeverityService
+	HostTemplates          *HostTemplateService
+	Services               *ServiceService
+	ServiceGroups          *ServiceGroupService
+	ServiceCategories      *ServiceCategoryService
+	ServiceSeverities      *ServiceSeverityService
+	ServiceTemplates       *ServiceTemplateService
+	Monitoring             *MonitoringResourceService
+	MonitoringHosts        *MonitoringHostService
+	MonitoringServices     *MonitoringServiceService
+	MonitoringMetaServices *MonitoringMetaServiceService
 	// MonitoringServerStatus is the real-time poller-health endpoint
 	// (/monitoring/servers), distinct from the configuration-side
 	// MonitoringServers (/configuration/monitoring-servers).
@@ -91,8 +92,10 @@ type Client struct {
 	AgentConfigurations               *AgentConfigurationService
 	AdditionalConnectorConfigurations *AdditionalConnectorConfigurationService
 
-	// Read-only configuration lookups (no write routes; Connectors also has Get).
+	// Read-only configuration lookups (no write routes; Connectors and
+	// MetaServices also have Get).
 	Connectors   *ConnectorService
+	MetaServices *MetaServiceService
 	Icons        *IconService
 	AccessGroups *AccessGroupService
 
@@ -163,6 +166,7 @@ func NewClient(baseURL string, opts ...Option) (*Client, error) {
 	c.Monitoring = &MonitoringResourceService{client: c}
 	c.MonitoringHosts = &MonitoringHostService{client: c}
 	c.MonitoringServices = &MonitoringServiceService{client: c}
+	c.MonitoringMetaServices = &MonitoringMetaServiceService{client: c}
 	c.MonitoringServerStatus = &MonitoringServerStatusService{client: c}
 	c.Operations = &OperationsService{client: c}
 	c.Users = &UserService{client: c}
@@ -176,6 +180,7 @@ func NewClient(baseURL string, opts ...Option) (*Client, error) {
 	c.AgentConfigurations = &AgentConfigurationService{client: c}
 	c.AdditionalConnectorConfigurations = &AdditionalConnectorConfigurationService{client: c}
 	c.Connectors = &ConnectorService{client: c}
+	c.MetaServices = &MetaServiceService{client: c}
 	c.Icons = &IconService{client: c}
 	c.AccessGroups = &AccessGroupService{client: c}
 	c.Tokens = &TokenService{client: c}
