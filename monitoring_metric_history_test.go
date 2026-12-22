@@ -73,15 +73,15 @@ func TestMonitoringServiceService_MetricHistory(t *testing.T) {
 }
 
 // TestMetricCurve_Samples covers what the captured body does not have: a zero
-// on an inverted curve, the invert option written as "0", and a virtual metric.
-// The virtual one is built from centreonGraphNg.class.php:1089, not captured.
+// on an inverted curve, the invert option written as "0", and the option on a
+// virtual metric, where the server does not apply it.
 func TestMetricCurve_Samples(t *testing.T) {
 	cases := []struct {
 		name string
 		body string
 		want float64
 	}{
-		{"zero on an inverted curve", `{"metric_id":7,"metric":"traffic_in","virtual":0,"ds_data":{"ds_invert":"1"},"data":[-0.0]}`, 0},
+		{"zero on an inverted curve", `{"metric_id":7,"metric":"traffic_in","virtual":0,"ds_data":{"ds_invert":"1"},"data":[0.0]}`, 0},
 		{"invert is off", `{"metric_id":7,"metric":"traffic_out","virtual":0,"ds_data":{"ds_invert":"0"},"data":[-5]}`, -5},
 		{"virtual metric", `{"vmetric_id":2,"metric":"traffic_sum","virtual":1,"ds_data":{"ds_invert":"1"},"data":[-5]}`, -5},
 	}
@@ -102,16 +102,19 @@ func TestMetricCurve_Samples(t *testing.T) {
 	}
 }
 
+// TestMonitoringServiceService_MetricHistory_VirtualMetric uses a virtual metric
+// captured from Centreon Web 25.10.20, cut to one sample. It has no metric_id
+// and no low thresholds.
 func TestMonitoringServiceService_MetricHistory_VirtualMetric(t *testing.T) {
-	c, start, end := serveMetricHistory(t, `{"metrics":[{"vmetric_id":2,"metric":"traffic_sum","unit":"b/s","virtual":1,"warn":null,"crit":null,"data":[5]}],"times":["1797931260"]}`)
+	c, start, end := serveMetricHistory(t, `{"metrics":[{"index_id":1,"vmetric_id":1,"metric":"rt_double","metric_legend":"rt_double","unit":"ms","hidden":0,"warn":null,"crit":null,"def_type":"CDEF","rpn_function":"v3,2,*","virtual":1,"ds_data":{"ds_order":1,"ds_invert":null,"ds_legend":null},"legend":"rt_double","ds_order":1,"data":[-0.10706666667],"prints":[["Last:-0.18"],["Min:-0.18"],["Max:-0.11"],["Average:-0.13"]],"last_value":-0.18,"minimum_value":-0.18,"maximum_value":-0.11,"average_value":-0.13}],"times":["1797931260"]}`)
 
 	got, err := c.MonitoringServices.MetricHistory(t.Context(), 1, 1, start, end)
 	if err != nil {
 		t.Fatalf("MetricHistory: %v", err)
 	}
 	want := []MetricHistory{{
-		Name: "traffic_sum", Unit: "b/s", IsVirtual: true,
-		Samples: []MetricSample{{Time: time.Unix(1797931260, 0).UTC(), Value: new(5.0)}},
+		Name: "rt_double", Unit: "ms", IsVirtual: true,
+		Samples: []MetricSample{{Time: time.Unix(1797931260, 0).UTC(), Value: new(-0.10706666667)}},
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("MetricHistory = %+v, want %+v", got, want)

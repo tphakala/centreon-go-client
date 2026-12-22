@@ -335,7 +335,8 @@ func firstLookupName[T any](s *MonitoringLookupService[T], name func(*T) string)
 }
 
 // TestIntegration_MetricHistory reads the last hour of the first service that
-// has metrics, and compares it with what Metrics reports now.
+// has metrics. It checks the metric names against Metrics and the sample times,
+// not the values.
 func TestIntegration_MetricHistory(t *testing.T) {
 	client := newIntegrationClient(t)
 	end := time.Now()
@@ -345,6 +346,9 @@ func TestIntegration_MetricHistory(t *testing.T) {
 	history, err := client.MonitoringServices.MetricHistory(t.Context(), hostID, serviceID, start, end)
 	if err != nil {
 		t.Fatalf("MetricHistory(%d, %d): %v", hostID, serviceID, err)
+	}
+	if len(history) == 0 {
+		t.Errorf("MetricHistory(%d, %d) is empty, want the %d metrics that Metrics returns", hostID, serviceID, len(metrics))
 	}
 	names := make(map[int]string, len(metrics))
 	for i := range metrics {
@@ -387,16 +391,18 @@ func firstServiceWithMetrics(t *testing.T, client *Client) (hostID, serviceID in
 }
 
 // checkSampleTimes checks that the samples of h are in order and inside the
-// range, give or take one step of a minute at the end.
+// range, give or take one step at the end.
 func checkSampleTimes(t *testing.T, h *MetricHistory, start, end time.Time) {
 	t.Helper()
-	if len(h.Samples) == 0 {
-		t.Errorf("metric %q has no samples", h.Name)
+	if len(h.Samples) < 2 {
+		t.Errorf("metric %q has %d samples for an hour, want more", h.Name, len(h.Samples))
+		return
 	}
+	latest := end.Add(h.Samples[1].Time.Sub(h.Samples[0].Time))
 	prev := start
 	for _, s := range h.Samples {
-		if !s.Time.After(prev) || s.Time.After(end.Add(time.Minute)) {
-			t.Errorf("metric %q has a sample at %v, want it after %v and near or before %v", h.Name, s.Time, prev, end)
+		if !s.Time.After(prev) || s.Time.After(latest) {
+			t.Errorf("metric %q has a sample at %v, want it after %v and not after %v", h.Name, s.Time, prev, latest)
 		}
 		prev = s.Time
 	}

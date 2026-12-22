@@ -36,6 +36,9 @@ To read past performance values, use `MetricHistory`:
 ```go
 end := time.Now()
 history, err := client.MonitoringServices.MetricHistory(ctx, hostID, serviceID, end.Add(-24*time.Hour), end)
+if err != nil {
+	log.Fatal(err)
+}
 for _, metric := range history {
 	for _, sample := range metric.Samples {
 		if sample.Value != nil { // nil: nothing recorded for this step
@@ -45,7 +48,7 @@ for _, metric := range history {
 }
 ```
 
-Centreon chooses the step between samples: one minute for a range of an hour, two hours for 30 days. Each value is the average over its step. A service without performance data gives an empty result, and a host or service that does not exist gives a 404.
+Centreon chooses the step between samples. It is at least as long as the check interval of the service and grows with the range, up to two hours for 30 days. Each value is the average over its step. A virtual metric can be wrong when its formula uses a metric that Centreon draws below the axis, such as `traffic_in`. A service without performance data gives an empty result, and a host or service that does not exist gives a 404.
 
 The lookup lists (`MonitoringHostCategories` to `MonitoringServiceNames` in the table) return what is in use on monitored resources, not everything that is configured. Filters such as `WithHostGroupNames` and `WithHostSeverityNames` take the names of categories, groups and severities. The IDs are the configuration IDs. A severity without an icon is not listed.
 

@@ -113,19 +113,24 @@ func (g *metricGraph) history() ([]MetricHistory, error) {
 	return history, nil
 }
 
-// MetricHistory returns the recorded values of every performance metric of a
-// service between start and end. Both are sent in whole seconds, and end must be
-// at least one second after start.
+// MetricHistory returns the recorded values of the performance metrics of a
+// service between start and end, without the metrics hidden in Centreon. Both
+// times are sent in whole seconds, and end must fall in a later second than
+// start.
 //
-// Centreon chooses the step between samples from the length of the range: one
-// minute for an hour, two hours for 30 days (seen on Centreon Web 25.10.20 and
-// 26.10.2). Each value is an average over its step, so a short peak is flattened
-// in a long range.
+// Centreon chooses the step between samples. For an hour it was one minute for
+// a service checked every minute and five minutes for one checked every five;
+// for 30 days it was two hours (seen on Centreon Web 25.10.20 and 26.10.2). Each
+// value is an average over its step, so a short peak is flattened in a long
+// range. The last sample can be up to one step later than end.
 //
 // A curve template can tell Centreon to draw a metric below the axis, as the
 // stock one for traffic_in does. The API then sends its values with the opposite
 // sign. MetricHistory turns them back, so they compare with
-// Metric.CurrentValue and the thresholds.
+// Metric.CurrentValue and the thresholds. It cannot do that for a virtual
+// metric: Centreon computes its formula from the values with the opposite sign,
+// so a virtual metric that uses such a metric can be wrong (seen on Centreon Web
+// 25.10.20 and 26.10.2).
 //
 // A service without performance data gives an empty result. Unlike Metrics, a
 // host or service that does not exist gives an *APIError with HTTP 404.
@@ -133,7 +138,7 @@ func (s *MonitoringServiceService) MetricHistory(ctx context.Context, hostID, se
 	// Centreon answers a reversed range with HTTP 200 and no samples, and reads a
 	// start of 0 as the current time (seen on Centreon Web 25.10.20).
 	if start.Unix() <= 0 || start.Unix() >= end.Unix() {
-		return nil, errors.New("centreon: metric history start must be after 1970-01-01 and at least one second before end")
+		return nil, errors.New("centreon: metric history start must be after 1970-01-01 and in an earlier second than end")
 	}
 	path := fmt.Sprintf("/monitoring/hosts/%d/services/%d/metrics/start/%d/end/%d", hostID, serviceID, start.Unix(), end.Unix())
 	var graph metricGraph
