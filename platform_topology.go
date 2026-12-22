@@ -30,8 +30,9 @@ type PlatformNode struct {
 
 // PlatformNodeMetadata holds the details of a PlatformNode.
 type PlatformNodeMetadata struct {
-	// Pending is true for a platform that is registered but not yet linked to a
-	// monitoring server.
+	// Pending is true for a platform that is registered but not yet set up in
+	// Centreon. It can be linked to a monitoring server all the same, so check
+	// MonitoringServerID before you delete a pending platform.
 	Pending bool `json:"pending,string"`
 	// MonitoringServerID is the ID of the linked monitoring server, as in
 	// MonitoringServerService.List, or 0 without one. It is not the platform ID.
@@ -57,9 +58,11 @@ type RegisterPlatformRequest struct {
 	// Type is central, remote, poller, map or mbi.
 	Type    string `json:"type"`
 	Address string `json:"address"`
-	// ParentAddress is the address of a platform that is already registered. Only
-	// the top level platform has none, and nil is sent as null for it: the server
-	// answers HTTP 500 when the key is missing.
+	// ParentAddress is the address of the central or remote server the platform
+	// connects to, which must be registered already. When you register a remote,
+	// the server does not look the address up and always uses the top level
+	// platform. Leave it nil only for the top level platform itself; nil is sent as
+	// null, because the server answers HTTP 500 when the key is missing.
 	ParentAddress *string `json:"parent_address"`
 	Hostname      string  `json:"hostname,omitempty"`
 }
@@ -88,9 +91,15 @@ func (s *PlatformTopologyService) Get(ctx context.Context) (*PlatformTopology, e
 // monitoring server. The API does not return the new ID; find the platform in Get
 // by its Label.
 //
-// A name or address that is already registered and an unknown type are an
-// *APIError with HTTP 400. A ParentAddress that names no platform is HTTP 404, and
-// so is a nil one for a poller.
+// These are an *APIError with HTTP 400: a name or address that is already
+// registered, an unknown type, a parent that is not a central or a remote, and a
+// parent for a central. For a poller, map or mbi, a ParentAddress that is nil or
+// names no platform is HTTP 404.
+//
+// A platform without a parent (a central, or a remote on its own) is linked to the
+// local monitoring server at once, and its Name must be the name of that server
+// (PlatformTopologyService.php:91-107 and :554-571 in Centreon Web 25.10.20; NOT
+// MEASURED live).
 func (s *PlatformTopologyService) Register(ctx context.Context, req *RegisterPlatformRequest) error {
 	if req == nil {
 		return errors.New("centreon: nil RegisterPlatformRequest")
@@ -101,8 +110,11 @@ func (s *PlatformTopologyService) Register(ctx context.Context, req *RegisterPla
 // Delete removes the platform with the given platform ID from the topology.
 //
 // When the platform is linked to a monitoring server (MonitoringServerID is not
-// 0), Centreon deletes that monitoring server and its configuration too. The
-// children of the platform move to the top level platform.
+// 0), Centreon deletes that monitoring server and its configuration too.
+//
+// The children of the platform move to the top level platform. When the platform is
+// itself the top level one (normally the central; it is the Source of no edge),
+// every other platform is removed from the topology with it.
 //
 // An ID that does not exist is an *APIError with HTTP 403, not 404, so it looks
 // the same as a missing permission.
