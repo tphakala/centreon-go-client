@@ -124,3 +124,103 @@ func TestIntegration_ResourceAccessRules(t *testing.T) {
 		t.Errorf("DeleteMany results = %+v, want 204 for %d and 404 for %d", results, id, bulkMissingID)
 	}
 }
+
+// TestIntegration_Notifications creates a deactivated notification on an empty
+// host group, writes it back unchanged, activates it and deletes it. Nothing is
+// sent, because the group has no hosts.
+func TestIntegration_Notifications(t *testing.T) {
+	c := newIntegrationClient(t)
+	ctx := t.Context()
+	_, err := c.Notifications.List(ctx, WithLimit(1))
+	skipIfRouteMissing(t, err, "notification")
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	users, err := c.Users.List(ctx, WithLimit(1))
+	if err != nil {
+		t.Fatalf("Users.List: %v", err)
+	}
+	periods, err := c.TimePeriods.List(ctx, WithLimit(1))
+	if err != nil {
+		t.Fatalf("TimePeriods.List: %v", err)
+	}
+	if len(users.Result) == 0 || len(periods.Result) == 0 {
+		t.Skip("needs a user and a time period")
+	}
+	user, period := users.Result[0], periods.Result[0]
+
+	suffix := time.Now().Format("150405.000")
+	groupID, err := c.HostGroups.Create(ctx, CreateHostGroupRequest{Name: "it-notif-hg-" + suffix})
+	if err != nil {
+		t.Fatalf("HostGroups.Create: %v", err)
+	}
+	cleanupDelete(t, "host group", groupID, c.HostGroups.Delete)
+
+	name := "it-notif-" + suffix
+	message := NotificationMessage{Channel: "Email", Subject: "subject", Message: "text", FormattedMessage: "<p>text</p>"}
+	id, err := c.Notifications.Create(ctx, &CreateNotificationRequest{
+		Name: name, TimePeriodID: period.ID, IsActivated: new(false), Users: []int{user.ID},
+		Messages: []NotificationMessage{message},
+		Resources: []NotificationResourceRequest{{
+			Type: "hostgroup", Events: NotificationHostDown, IDs: []int{groupID},
+			Extra: &NotificationResourceExtra{EventServices: NotificationServiceCritical},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	cleanupDelete(t, "notification", id, c.Notifications.Delete)
+
+	created, err := c.Notifications.Get(ctx, id)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	want := &NotificationDetail{
+		ID: id, Name: name, TimePeriod: NamedRef{ID: period.ID, Name: period.Name},
+		Messages:      []NotificationMessage{message},
+		Users:         []NotificationUser{{ID: user.ID, Alias: user.Alias}},
+		ContactGroups: []NamedRef{},
+		Resources: []NotificationResource{
+			{
+				Type: "hostgroup", Events: NotificationHostDown, IDs: []NamedRef{{ID: groupID, Name: "it-notif-hg-" + suffix}},
+				Extra: &NotificationResourceExtra{EventServices: NotificationServiceCritical},
+			},
+			{Type: "servicegroup", IDs: []NamedRef{}},
+		},
+	}
+	requireNotification := func(step string, want *NotificationDetail) {
+		t.Helper()
+		got, err := c.Notifications.Get(ctx, id)
+		if err != nil {
+			t.Fatalf("Get %s: %v", step, err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("notification %s = %+v, want %+v", step, got, want)
+		}
+	}
+	requireNotification("after Create", want)
+
+	if err := c.Notifications.Update(ctx, id, created.ToUpdateRequest()); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	requireNotification("after writing it back", want)
+
+	if err := c.Notifications.Patch(ctx, id, PatchNotificationRequest{IsActivated: new(true)}); err != nil {
+		t.Fatalf("Patch: %v", err)
+	}
+	want.IsActivated = true
+	requireNotification("after Patch", want)
+
+	requireAbsent(t, "notification", bulkMissingID, func(ctx context.Context, id int) error {
+		_, err := c.Notifications.Get(ctx, id)
+		return err
+	})
+	results, err := c.Notifications.DeleteMany(ctx, id, bulkMissingID)
+	if _, ok := errors.AsType[*BulkError](err); !ok {
+		t.Errorf("DeleteMany error = %v, want a *BulkError for the missing notification", err)
+	}
+	if len(results) != 2 || results[0].ID != id || results[0].Status != http.StatusNoContent ||
+		results[1].ID != bulkMissingID || results[1].Status != http.StatusNotFound {
+		t.Errorf("DeleteMany results = %+v, want 204 for %d and 404 for %d", results, id, bulkMissingID)
+	}
+}

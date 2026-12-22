@@ -100,6 +100,13 @@ func TestNilRequestGuards(t *testing.T) {
 		{"Operations.Comment", func(ctx context.Context) error {
 			return c.Operations.Comment(ctx, nil)
 		}},
+		{"Notifications.Create", func(ctx context.Context) error {
+			_, err := c.Notifications.Create(ctx, nil)
+			return err
+		}},
+		{"Notifications.Update", func(ctx context.Context) error {
+			return c.Notifications.Update(ctx, 1, nil)
+		}},
 		{"Proxy.Update", func(ctx context.Context) error {
 			return c.Proxy.Update(ctx, nil)
 		}},
