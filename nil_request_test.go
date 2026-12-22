@@ -103,6 +103,13 @@ func TestNilRequestGuards(t *testing.T) {
 		{"Proxy.Update", func(ctx context.Context) error {
 			return c.Proxy.Update(ctx, nil)
 		}},
+		{"ResourceAccessRules.Create", func(ctx context.Context) error {
+			_, err := c.ResourceAccessRules.Create(ctx, nil)
+			return err
+		}},
+		{"ResourceAccessRules.Update", func(ctx context.Context) error {
+			return c.ResourceAccessRules.Update(ctx, 1, nil)
+		}},
 		{"Services.Create", func(ctx context.Context) error {
 			_, err := c.Services.Create(ctx, nil)
 			return err

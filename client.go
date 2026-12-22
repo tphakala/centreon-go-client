@@ -113,6 +113,8 @@ type Client struct {
 	// Administration.
 	Tokens                   *TokenService
 	AdministrationParameters *AdministrationParametersService
+	// ResourceAccessRules needs the resource_access_management feature flag.
+	ResourceAccessRules *ResourceAccessRuleService
 
 	// Authentication providers (local/openid/saml/web-sso singletons).
 	Authentication *AuthenticationProviderService
@@ -203,6 +205,7 @@ func NewClient(baseURL string, opts ...Option) (*Client, error) {
 	c.AccessGroups = &AccessGroupService{client: c}
 	c.Tokens = &TokenService{client: c}
 	c.AdministrationParameters = &AdministrationParametersService{client: c}
+	c.ResourceAccessRules = &ResourceAccessRuleService{client: c}
 	c.Authentication = &AuthenticationProviderService{client: c}
 	c.Platform = &PlatformService{client: c}
 	c.GraphTemplates = &GraphTemplateService{client: c}

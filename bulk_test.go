@@ -37,6 +37,7 @@ func TestBulkCallsRefuseBeforeSending(t *testing.T) {
 		{"HostGroups.DeleteMany with no ids", func() error { _, err := c.HostGroups.DeleteMany(ctx); return err }},
 		{"HostGroups.Duplicate with no ids", func() error { _, err := c.HostGroups.Duplicate(ctx, nil, 1); return err }},
 		{"HostGroups.Duplicate with count 0", func() error { _, err := c.HostGroups.Duplicate(ctx, []int{1}, 0); return err }},
+		{"ResourceAccessRules.DeleteMany with no ids", func() error { _, err := c.ResourceAccessRules.DeleteMany(ctx); return err }},
 		{"Services.Deploy with host 0", func() error { _, err := c.Services.Deploy(ctx, 0); return err }},
 	}
 	for _, tc := range cases {
