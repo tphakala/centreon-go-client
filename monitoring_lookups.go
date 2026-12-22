@@ -50,8 +50,8 @@ type MonitoringServiceName struct {
 
 // MonitoringLookupService provides read-only access to one of the real-time
 // lookup lists. Client has one field per list, for example
-// Client.MonitoringHostGroups. The names they return are the values the
-// WithHostGroupNames family of filters takes.
+// Client.MonitoringHostGroups. Filters such as WithHostGroupNames and
+// WithHostSeverityNames take the names of categories, groups and severities.
 //
 // IDs are the configuration IDs. A category, group or severity is listed only
 // when a monitored resource uses it. WithSearch takes the fields "name" and

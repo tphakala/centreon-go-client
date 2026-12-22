@@ -26,13 +26,12 @@ Behavior to know about, seen on Centreon 25.10:
 To count resources without fetching them, use `Count`. It takes the same filters as `List`:
 
 ```go
-n, err := client.Monitoring.Count(ctx, centreon.WithStatuses("DOWN", "CRITICAL"))
-// n.Count resources match, out of n.Total
+problems, err := client.Monitoring.Count(ctx, centreon.WithStatuses("DOWN", "CRITICAL"))
 ```
 
-The count is always exact. Paging and sort options are ignored.
+The count is always exact, while `Meta.Total` from `Monitoring.List` stops at 1000. Paging and sort options are ignored.
 
-The lookup lists (`MonitoringHostCategories` to `MonitoringServiceNames` in the table) return what is in use on monitored resources, not everything that is configured. Their names are the values that filters such as `WithHostGroupNames` take, and their IDs are the configuration IDs. A severity without an icon is not listed.
+The lookup lists (`MonitoringHostCategories` to `MonitoringServiceNames` in the table) return what is in use on monitored resources, not everything that is configured. Filters such as `WithHostGroupNames` and `WithHostSeverityNames` take the names of categories, groups and severities. The IDs are the configuration IDs. A severity without an icon is not listed.
 
 For meta-services, seen on Centreon 25.10 and 26.10:
 

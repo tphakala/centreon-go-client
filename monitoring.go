@@ -87,14 +87,6 @@ func (s *MonitoringResourceService) All(ctx context.Context, opts ...ListOption)
 	return all(ctx, s.List, opts)
 }
 
-// MonitoringResourceCount is the result of MonitoringResourceService.Count.
-type MonitoringResourceCount struct {
-	// Count is the number of resources that match the filters.
-	Count int `json:"count"`
-	// Total is the number of all resources the user can see.
-	Total int `json:"total"`
-}
-
 // Count returns how many monitoring resources match the filters, without
 // fetching them. It takes the same options as List. WithPage, WithLimit and
 // WithSort do not change a count, so they are ignored.
@@ -104,15 +96,19 @@ type MonitoringResourceCount struct {
 // exact count with a free-text search can take 10 to 15 seconds
 // (DbReadResourceRepository.php:55-62, Centreon Web 25.10.20).
 //
-// As with List, Centreon ignores a search on a field it does not know, and the
-// count then covers every resource. A type it does not know gives an *APIError
-// with HTTP 500 (seen on Centreon Web 25.10.20 and 26.10.2).
-func (s *MonitoringResourceService) Count(ctx context.Context, opts ...ListOption) (*MonitoringResourceCount, error) {
+// The response also has a total, which Count leaves out: for an administrator
+// it includes deleted resources (seen on Centreon Web 25.10.20 and 26.10.2).
+// Count without options gives the number of resources List can return.
+//
+// As with List, Centreon ignores a search condition on a field it does not
+// know. A type it does not know gives an *APIError with HTTP 500 (seen on
+// Centreon Web 25.10.20 and 26.10.2).
+func (s *MonitoringResourceService) Count(ctx context.Context, opts ...ListOption) (int, error) {
 	o := applyOptions(opts)
 	o.Page, o.Limit, o.SortBy = 0, 0, nil
 	q, err := o.queryParams()
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	// Both parameters are required; Centreon answers HTTP 422 without them.
 	if !q.Has("search") {
@@ -121,13 +117,12 @@ func (s *MonitoringResourceService) Count(ctx context.Context, opts ...ListOptio
 	q.Set("all_pages", "true")
 
 	var resp struct {
-		Count int  `json:"count"`
-		Meta  Meta `json:"meta"`
+		Count int `json:"count"`
 	}
 	if err := s.client.get(ctx, "/monitoring/resources/count?"+q.Encode(), &resp); err != nil {
-		return nil, err
+		return 0, err
 	}
-	return &MonitoringResourceCount{Count: resp.Count, Total: resp.Meta.Total}, nil
+	return resp.Count, nil
 }
 
 // monitoringResourceDetail is the wire shape of the per-id detail endpoints

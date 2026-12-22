@@ -253,32 +253,30 @@ func TestIntegration_MonitoringLookups(t *testing.T) {
 	})
 }
 
-// TestIntegration_MonitoringCount compares Count with the rows All yields for
-// the same filter, and checks that no filter counts everything.
+// TestIntegration_MonitoringCount compares Count with the rows All yields, for
+// everything and for one type.
 func TestIntegration_MonitoringCount(t *testing.T) {
 	client := newIntegrationClient(t)
 
-	everything, err := client.Monitoring.Count(t.Context())
-	if err != nil {
-		t.Fatalf("Count: %v", err)
+	for name, opts := range map[string][]ListOption{
+		"all resources": nil,
+		"hosts":         {WithResourceTypes("host")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := client.Monitoring.Count(t.Context(), opts...)
+			if err != nil {
+				t.Fatalf("Count: %v", err)
+			}
+			rows := 0
+			for _, err := range client.Monitoring.All(t.Context(), append(opts, WithLimit(500))...) {
+				if err != nil {
+					t.Fatalf("All: %v", err)
+				}
+				rows++
+			}
+			wantInt(t, "Count", got, rows)
+		})
 	}
-	if everything.Count != everything.Total {
-		t.Errorf("Count without a filter = %d of %d, want them equal", everything.Count, everything.Total)
-	}
-
-	hosts, err := client.Monitoring.Count(t.Context(), WithResourceTypes("host"))
-	if err != nil {
-		t.Fatalf("Count(host): %v", err)
-	}
-	rows := 0
-	for _, err := range client.Monitoring.All(t.Context(), WithResourceTypes("host"), WithLimit(100)) {
-		if err != nil {
-			t.Fatalf("All(host): %v", err)
-		}
-		rows++
-	}
-	wantInt(t, "Count(host)", hosts.Count, rows)
-	wantInt(t, "Count(host) total", hosts.Total, everything.Total)
 }
 
 // TestIntegration_MonitoringNameFilters takes a name from each lookup list and
@@ -293,7 +291,7 @@ func TestIntegration_MonitoringNameFilters(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Count: %v", err)
 		}
-		return n.Count
+		return n
 	}
 	checkFilter := func(name string, filter func(...string) ListOption, firstName func(*testing.T) string) {
 		t.Run(name, func(t *testing.T) {

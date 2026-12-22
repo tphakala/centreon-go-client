@@ -466,7 +466,7 @@ func TestMonitoringList_ArrayFilterOnWire(t *testing.T) {
 
 // TestMonitoringResourceService_Count checks the whole query, because Centreon
 // answers HTTP 422 without search or all_pages and stops counting at 1000
-// without all_pages=true, and that Count and Total are not swapped.
+// without all_pages=true, and that the result is the count, not the total.
 func TestMonitoringResourceService_Count(t *testing.T) {
 	cases := []struct {
 		name string
@@ -506,9 +506,7 @@ func TestMonitoringResourceService_Count(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Count: %v", err)
 			}
-			if want := (MonitoringResourceCount{Count: 2, Total: 3}); *got != want {
-				t.Errorf("Count = %+v, want %+v", *got, want)
-			}
+			wantInt(t, "Count", got, 2)
 		})
 	}
 }
@@ -527,14 +525,14 @@ func TestMonitoringResourceService_Count_Errors(t *testing.T) {
 	})
 
 	got, err := c.Monitoring.Count(t.Context(), WithSearch(Eq("name", func() {})))
-	if err == nil || got != nil {
-		t.Errorf("Count with an unencodable search = %+v, %v, want nil and an error", got, err)
+	if err == nil || got != 0 {
+		t.Errorf("Count with an unencodable search = %d, %v, want 0 and an error", got, err)
 	}
 	wantInt(t, "requests after the unencodable search", requests, 0)
 
 	got, err = c.Monitoring.Count(t.Context(), WithResourceTypes("bogus"))
-	if apiErr, ok := errors.AsType[*APIError](err); !ok || apiErr.HTTPStatus != http.StatusInternalServerError || got != nil {
-		t.Errorf("Count with an unknown type = %+v, %v, want nil and an *APIError with HTTP 500", got, err)
+	if apiErr, ok := errors.AsType[*APIError](err); !ok || apiErr.HTTPStatus != http.StatusInternalServerError || got != 0 {
+		t.Errorf("Count with an unknown type = %d, %v, want 0 and an *APIError with HTTP 500", got, err)
 	}
 }
 

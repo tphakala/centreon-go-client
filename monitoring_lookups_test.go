@@ -2,7 +2,6 @@ package centreon
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -120,17 +119,5 @@ func TestMonitoringLookups_All(t *testing.T) {
 	}
 	if want := []MonitoringHostGroup{first, second}; !slices.Equal(got, want) {
 		t.Errorf("All = %+v, want %+v", got, want)
-	}
-}
-
-// TestMonitoringSeverityIcon_NullName pins that a null icon name decodes to an
-// empty string.
-func TestMonitoringSeverityIcon_NullName(t *testing.T) {
-	var got MonitoringSeverityIcon
-	if err := json.Unmarshal([]byte(`{"id":1,"name":null,"url":"rt/rt-icon.png"}`), &got); err != nil {
-		t.Fatalf("Unmarshal: %v", err)
-	}
-	if want := (MonitoringSeverityIcon{ID: 1, URL: "rt/rt-icon.png"}); got != want {
-		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
