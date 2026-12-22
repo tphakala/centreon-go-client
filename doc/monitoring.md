@@ -4,11 +4,12 @@
 
 | Service | Methods |
 |---------|---------|
-| `Monitoring` (hosts, services and meta-services together) | `List`, `All`, `GetHost`, `GetService`, `GetMetaService` |
+| `Monitoring` (hosts, services and meta-services together) | `List`, `All`, `Count`, `GetHost`, `GetService`, `GetMetaService` |
 | `MonitoringHosts` | `List`, `All`, `Get`, `StatusCounts`, `Services`, `Timeline` |
 | `MonitoringServices` | `List`, `All`, `StatusCounts`, `Timeline`, `Metrics` |
 | `MonitoringMetaServices` | `Metrics`, `Timeline` |
 | `MonitoringServerStatus` (poller health) | `List`, `All` |
+| `MonitoringHostCategories`, `MonitoringServiceCategories`, `MonitoringHostGroups`, `MonitoringServiceGroups`, `MonitoringHostSeverities`, `MonitoringServiceSeverities`, `MonitoringServiceNames` | `List`, `All` |
 | `NotificationPolicies` | `GetForHost`, `GetForService`, `GetForMetaService` |
 
 To list only problems, or only some groups, see [Resource status filters](querying.md#resource-status-filters).
@@ -16,11 +17,21 @@ To list only problems, or only some groups, see [Resource status filters](queryi
 Behavior to know about, seen on Centreon 25.10:
 
 - `GetHost`, `GetService` and `GetMetaService` do not report `NotificationEnabled`, which stays false. They also leave `LastCheck` and extra fields such as `Severity` and `Icon` empty. Use `List` when you need them.
-- `Severity` and `Icon` are raw JSON, because their format has not been confirmed against a live server.
+- `Severity` and `Icon` are raw JSON. `Severity` holds `id`, `name`, `level`, `type` (0 for a service, 1 for a host) and `icon`. Its `id` is not the configuration ID of the severity. The format of `Icon` has not been confirmed against a live server.
 - `MonitoringServices.Metrics` returns an empty result for a service without performance data. Centreon gives the same answer for a host or service that does not exist, so the two cannot be told apart.
 - `CheckAttempt` is an `int` on `MonitoringHost` and a `string` on `MonitoringService`, as the API sends it.
 - `MonitoringServerStatus.LastAlive` is a Unix timestamp, and 0 when the poller has never reported.
 - Notification policy reads can fail with a 500 or 404 on some hosts. This is a Centreon defect.
+
+To count resources without fetching them, use `Count`. It takes the same filters as `List`:
+
+```go
+problems, err := client.Monitoring.Count(ctx, centreon.WithStatuses("DOWN", "CRITICAL"))
+```
+
+The count is always exact, while `Meta.Total` from `Monitoring.List` stops at 1000. Paging and sort options are ignored.
+
+The lookup lists (`MonitoringHostCategories` to `MonitoringServiceNames` in the table) return what is in use on monitored resources, not everything that is configured. Filters such as `WithHostGroupNames` and `WithHostSeverityNames` take the names of categories, groups and severities. The IDs are the configuration IDs. A severity without an icon is not listed.
 
 For meta-services, seen on Centreon 25.10 and 26.10:
 

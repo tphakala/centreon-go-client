@@ -39,6 +39,7 @@ Requires Go 1.27+ and [golangci-lint](https://golangci-lint.run/) v2.15+.
 - **Full CRUD (PUT)**: See `host_groups.go`
 - **CRUD with PATCH**: See `hosts.go`
 - **Read-only monitoring**: See `monitoring_hosts.go`
+- **Real-time lookup lists**: Add a `Client` field of type `MonitoringLookupService`, see `monitoring_lookups.go`
 
 ### Conventions
 

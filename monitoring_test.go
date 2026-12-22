@@ -2,6 +2,8 @@ package centreon
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -416,6 +418,8 @@ func TestTypedResourceFilters(t *testing.T) {
 		{"WithHostCategoryNames", WithHostCategoryNames("Linux"), "host_category_names", []string{"Linux"}},
 		{"WithServiceCategoryNames", WithServiceCategoryNames("Ping"), "service_category_names", []string{"Ping"}},
 		{"WithMonitoringServerNames", WithMonitoringServerNames("Central"), "monitoring_server_names", []string{"Central"}},
+		{"WithHostSeverityNames", WithHostSeverityNames("Gold"), "host_severity_names", []string{"Gold"}},
+		{"WithServiceSeverityNames", WithServiceSeverityNames("P1"), "service_severity_names", []string{"P1"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -457,6 +461,78 @@ func TestMonitoringList_ArrayFilterOnWire(t *testing.T) {
 	}
 	if got, want := vals.Get("types"), `["host"]`; got != want {
 		t.Errorf("types = %q, want %q", got, want)
+	}
+}
+
+// TestMonitoringResourceService_Count checks the whole query, because Centreon
+// answers HTTP 422 without search or all_pages and stops counting at 1000
+// without all_pages=true, and that the result is the count, not the total.
+func TestMonitoringResourceService_Count(t *testing.T) {
+	cases := []struct {
+		name string
+		opts []ListOption
+		want url.Values
+	}{
+		{
+			name: "no options",
+			want: url.Values{"all_pages": {"true"}, "search": {"{}"}},
+		},
+		{
+			name: "filters are sent, paging and sort are not",
+			opts: []ListOption{
+				WithResourceTypes("service"), WithPage(2), WithLimit(5),
+				WithSort(map[string]string{"name": "ASC"}),
+			},
+			want: url.Values{"all_pages": {"true"}, "search": {"{}"}, "types": {`["service"]`}},
+		},
+		{
+			name: "the caller's search is sent",
+			opts: []ListOption{WithSearch(Lk("name", "%Ping%"))},
+			want: url.Values{"all_pages": {"true"}, "search": {`{"name":{"$lk":"%Ping%"}}`}},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mux, c := newTestMux(t)
+			mux.HandleFunc("GET /centreon/api/latest/monitoring/resources/count", func(w http.ResponseWriter, r *http.Request) {
+				if got := r.URL.Query(); !reflect.DeepEqual(got, tc.want) {
+					t.Errorf("query = %v, want %v", got, tc.want)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"count":2,"is_approximate":false,"meta":{"search":{},"total":3}}`)
+			})
+
+			got, err := c.Monitoring.Count(t.Context(), tc.opts...)
+			if err != nil {
+				t.Fatalf("Count: %v", err)
+			}
+			wantInt(t, "Count", got, 2)
+		})
+	}
+}
+
+// TestMonitoringResourceService_Count_Errors checks that a refused filter value
+// surfaces as an *APIError, and that a search that cannot be encoded fails
+// before a request.
+func TestMonitoringResourceService_Count_Errors(t *testing.T) {
+	mux, c := newTestMux(t)
+	var requests int
+	mux.HandleFunc("GET /centreon/api/latest/monitoring/resources/count", func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"code": 2, "message": "Value provided for types parameter is not supported (was: bogus)",
+		})
+	})
+
+	got, err := c.Monitoring.Count(t.Context(), WithSearch(Eq("name", func() {})))
+	if err == nil || got != 0 {
+		t.Errorf("Count with an unencodable search = %d, %v, want 0 and an error", got, err)
+	}
+	wantInt(t, "requests after the unencodable search", requests, 0)
+
+	got, err = c.Monitoring.Count(t.Context(), WithResourceTypes("bogus"))
+	if apiErr, ok := errors.AsType[*APIError](err); !ok || apiErr.HTTPStatus != http.StatusInternalServerError || got != 0 {
+		t.Errorf("Count with an unknown type = %d, %v, want 0 and an *APIError with HTTP 500", got, err)
 	}
 }
 
@@ -522,7 +598,8 @@ func TestMonitoringResource_Decode_NullAndAbsent(t *testing.T) {
 		t.Errorf("Icon = %s, want nil (key absent)", *r2.Icon)
 	}
 
-	present := `{"id": 1, "name": "h", "type": "host", "severity": {"id": 3, "name": "warn", "level": 2}}`
+	// The severity object is captured from Centreon Web 25.10.20.
+	present := `{"id":1,"name":"Ping","type":"service","severity":{"id":1,"name":"rt-ss","level":3,"type":0,"icon":{"id":1,"name":"rt-icon","url":"/centreon/img/media/rt/rt-icon.png"}}}`
 	var r3 MonitoringResource
 	if err := json.Unmarshal([]byte(present), &r3); err != nil {
 		t.Fatalf("Unmarshal present: %v", err)
@@ -534,11 +611,13 @@ func TestMonitoringResource_Decode_NullAndAbsent(t *testing.T) {
 		ID    int    `json:"id"`
 		Name  string `json:"name"`
 		Level int    `json:"level"`
+		Type  int    `json:"type"`
 	}
 	if err := json.Unmarshal(*r3.Severity, &sev); err != nil {
 		t.Fatalf("decode severity raw bytes: %v", err)
 	}
-	wantInt(t, "severity.id", sev.ID, 3)
-	wantStr(t, "severity.name", sev.Name, "warn")
-	wantInt(t, "severity.level", sev.Level, 2)
+	wantInt(t, "severity.id", sev.ID, 1)
+	wantStr(t, "severity.name", sev.Name, "rt-ss")
+	wantInt(t, "severity.level", sev.Level, 3)
+	wantInt(t, "severity.type", sev.Type, 0)
 }

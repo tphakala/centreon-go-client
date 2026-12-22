@@ -89,6 +89,17 @@ type Client struct {
 	Downtimes              *DowntimeService
 	Acknowledgements       *AcknowledgementService
 
+	// Real-time lookup lists: the categories, groups, severities and service
+	// names in use on monitored resources. HostCategories, HostGroups,
+	// ServiceSeverities and so on are the configuration side of the same objects.
+	MonitoringHostCategories    *MonitoringLookupService[MonitoringCategory]
+	MonitoringServiceCategories *MonitoringLookupService[MonitoringCategory]
+	MonitoringHostGroups        *MonitoringLookupService[MonitoringHostGroup]
+	MonitoringServiceGroups     *MonitoringLookupService[MonitoringServiceGroup]
+	MonitoringHostSeverities    *MonitoringLookupService[MonitoringSeverity]
+	MonitoringServiceSeverities *MonitoringLookupService[MonitoringSeverity]
+	MonitoringServiceNames      *MonitoringLookupService[MonitoringServiceName]
+
 	AgentConfigurations               *AgentConfigurationService
 	AdditionalConnectorConfigurations *AdditionalConnectorConfigurationService
 
@@ -168,6 +179,13 @@ func NewClient(baseURL string, opts ...Option) (*Client, error) {
 	c.MonitoringServices = &MonitoringServiceService{client: c}
 	c.MonitoringMetaServices = &MonitoringMetaServiceService{client: c}
 	c.MonitoringServerStatus = &MonitoringServerStatusService{client: c}
+	c.MonitoringHostCategories = &MonitoringLookupService[MonitoringCategory]{client: c, path: "/monitoring/hosts/categories"}
+	c.MonitoringServiceCategories = &MonitoringLookupService[MonitoringCategory]{client: c, path: "/monitoring/services/categories"}
+	c.MonitoringHostGroups = &MonitoringLookupService[MonitoringHostGroup]{client: c, path: "/monitoring/hostgroups"}
+	c.MonitoringServiceGroups = &MonitoringLookupService[MonitoringServiceGroup]{client: c, path: "/monitoring/servicegroups"}
+	c.MonitoringHostSeverities = &MonitoringLookupService[MonitoringSeverity]{client: c, path: "/monitoring/severities/host"}
+	c.MonitoringServiceSeverities = &MonitoringLookupService[MonitoringSeverity]{client: c, path: "/monitoring/severities/service"}
+	c.MonitoringServiceNames = &MonitoringLookupService[MonitoringServiceName]{client: c, path: "/monitoring/services/names"}
 	c.Operations = &OperationsService{client: c}
 	c.Users = &UserService{client: c}
 	c.ContactGroups = &ContactGroupService{client: c}
