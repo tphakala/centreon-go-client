@@ -60,12 +60,12 @@ func TestAuthProvider_GetLocal(t *testing.T) {
 	wantInt(t, "PasswordMinLength", p.PasswordMinLength, 12)
 	wantBool(t, "HasUppercase", p.HasUppercase, true)
 	wantBool(t, "HasSpecialCharacter", p.HasSpecialCharacter, true)
-	wantInt(t, "Attempts", p.Attempts, 5)
-	wantInt(t, "BlockingDuration", p.BlockingDuration, 900)
-	wantInt(t, "PasswordExpiration.ExpirationDelay", p.PasswordExpiration.ExpirationDelay, 15552000)
+	wantIntPtr(t, "Attempts", p.Attempts, 5)
+	wantIntPtr(t, "BlockingDuration", p.BlockingDuration, 900)
+	wantIntPtr(t, "PasswordExpiration.ExpirationDelay", p.PasswordExpiration.ExpirationDelay, 15552000)
 	wantStrSlice(t, "PasswordExpiration.ExcludedUsers", p.PasswordExpiration.ExcludedUsers, []string{"centreon-gorgone"})
 	wantBool(t, "CanReusePasswords", p.CanReusePasswords, false)
-	wantInt(t, "DelayBeforeNewPassword", p.DelayBeforeNewPassword, 3600)
+	wantIntPtr(t, "DelayBeforeNewPassword", p.DelayBeforeNewPassword, 3600)
 }
 
 func TestAuthProvider_GetOpenID(t *testing.T) {
@@ -324,13 +324,32 @@ func TestAuthProvider_ReadStoreUpdate(t *testing.T) {
 	}
 	wantGroups := []AuthenticationGroupRelation{{GroupValue: "grp", ContactGroup: NamedRef{ID: 3, Name: "Guest"}}}
 
-	t.Run("local", func(t *testing.T) {
-		provider := map[string]any{"password_security_policy": map[string]any{
+	localProvider := func(attempts, blockingDuration, expirationDelay, delayBeforeNew any) map[string]any {
+		return map[string]any{"password_security_policy": map[string]any{
 			"password_min_length": 12, "has_uppercase": true, "has_lowercase": false,
-			"has_number": true, "has_special_character": false, "attempts": 5, "blocking_duration": 900,
-			"password_expiration":       map[string]any{"expiration_delay": 604800, "excluded_users": []any{"svc"}},
-			"delay_before_new_password": 3600, "can_reuse_passwords": true,
+			"has_number": true, "has_special_character": false, "attempts": attempts, "blocking_duration": blockingDuration,
+			"password_expiration":       map[string]any{"expiration_delay": expirationDelay, "excluded_users": []any{"svc"}},
+			"delay_before_new_password": delayBeforeNew, "can_reuse_passwords": true,
 		}}
+	}
+	t.Run("local with optional settings off", func(t *testing.T) {
+		provider := localProvider(nil, nil, nil, nil)
+		got := checkReadStoreUpdate(t, "/centreon/api/latest/administration/authentication/providers/local", provider, provider,
+			func(c *Client) (*LocalProvider, error) { return c.Authentication.GetLocal(t.Context()) },
+			func(c *Client, p *LocalProvider) error { return c.Authentication.UpdateLocal(t.Context(), p) })
+		policy := got.PasswordSecurityPolicy
+		for name, v := range map[string]*int{
+			"Attempts": policy.Attempts, "BlockingDuration": policy.BlockingDuration,
+			"ExpirationDelay":        policy.PasswordExpiration.ExpirationDelay,
+			"DelayBeforeNewPassword": policy.DelayBeforeNewPassword,
+		} {
+			if v != nil {
+				t.Errorf("%s = %d, want nil for a setting that is off", name, *v)
+			}
+		}
+	})
+	t.Run("local", func(t *testing.T) {
+		provider := localProvider(5, 900, 604800, 3600)
 		checkReadStoreUpdate(t, "/centreon/api/latest/administration/authentication/providers/local", provider, provider,
 			func(c *Client) (*LocalProvider, error) { return c.Authentication.GetLocal(t.Context()) },
 			func(c *Client, p *LocalProvider) error { return c.Authentication.UpdateLocal(t.Context(), p) })
