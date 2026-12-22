@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"slices"
 )
 
 // Service represents a Centreon service configuration resource.
@@ -302,10 +303,20 @@ func (s *ServiceService) All(ctx context.Context, opts ...ListOption) iter.Seq2[
 
 // ListByHost returns a paginated list of services for the given host ID.
 // This is the recommended way to find services since the services endpoint
-// does not support search by service ID.
+// does not support search by service ID. A WithSearch in opts narrows the list
+// further: only services of the host that also match it are returned.
 func (s *ServiceService) ListByHost(ctx context.Context, hostID int, opts ...ListOption) (*ListResponse[Service], error) {
-	opts = append(opts, WithSearch(Eq("host.id", hostID)))
-	return s.List(ctx, opts...)
+	// onHost runs after the caller's options, so o.Search holds the caller's
+	// WithSearch, if there was one.
+	onHost := func(o *ListOptions) {
+		search := Eq("host.id", hostID)
+		if o.Search != nil {
+			search = And(search, o.Search)
+		}
+		o.Search = search
+	}
+	// Concat copies, so the caller's slice is not written to.
+	return s.List(ctx, slices.Concat(opts, []ListOption{onHost})...)
 }
 
 // Get returns the full configuration of the service with the given ID via a

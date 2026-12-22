@@ -133,6 +133,40 @@ func TestServiceService_ListByHost(t *testing.T) {
 	}
 }
 
+// TestServiceService_ListByHost_KeepsCallerSearch pins that a caller's WithSearch
+// narrows the host's services instead of being replaced by the host filter, and
+// that the caller's option slice is left as it was.
+func TestServiceService_ListByHost_KeepsCallerSearch(t *testing.T) {
+	mux, c := newTestMux(t)
+
+	var search, limit string
+	mux.HandleFunc("GET /centreon/api/latest/configuration/services", func(w http.ResponseWriter, r *http.Request) {
+		search = r.URL.Query().Get("search")
+		limit = r.URL.Query().Get("limit")
+		writeJSON(w, http.StatusOK, map[string]any{
+			"result": []map[string]any{},
+			"meta":   map[string]any{"page": 1, "limit": 5, "total": 0},
+		})
+	})
+
+	// Spare capacity: an append to opts would write into this backing array.
+	opts := make([]ListOption, 0, 4)
+	opts = append(opts, WithLimit(5), WithSearch(Lk("name", "%ping%")))
+	if _, err := c.Services.ListByHost(t.Context(), 7, opts...); err != nil {
+		t.Fatalf("ListByHost: %v", err)
+	}
+
+	if want := `{"$and":[{"host.id":{"$eq":7}},{"name":{"$lk":"%ping%"}}]}`; search != want {
+		t.Errorf("search = %s, want %s", search, want)
+	}
+	if limit != "5" {
+		t.Errorf("limit = %q, want 5", limit)
+	}
+	if spare := opts[:3][2]; spare != nil {
+		t.Error("ListByHost wrote into the spare capacity of the caller's option slice")
+	}
+}
+
 func TestServiceService_Create(t *testing.T) {
 	mux, c := newTestMux(t)
 
