@@ -125,6 +125,8 @@ type Client struct {
 
 	// Platform metadata (version and installation status).
 	Platform *PlatformService
+	// PlatformTopology is how the central, remote servers and pollers connect.
+	PlatformTopology *PlatformTopologyService
 
 	// Configuration singletons and read-only lookups.
 	GraphTemplates *GraphTemplateService
@@ -214,6 +216,7 @@ func NewClient(baseURL string, opts ...Option) (*Client, error) {
 	c.Vault = &VaultConfigurationService{client: c}
 	c.Authentication = &AuthenticationProviderService{client: c}
 	c.Platform = &PlatformService{client: c}
+	c.PlatformTopology = &PlatformTopologyService{client: c}
 	c.GraphTemplates = &GraphTemplateService{client: c}
 	c.Proxy = &ProxyService{client: c}
 	c.Dashboards = &DashboardService{client: c}

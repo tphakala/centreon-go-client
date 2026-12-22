@@ -12,6 +12,34 @@ Values that hold a secret (`Token`, `ProxyConfiguration`, `OpenIDProvider`, `SAM
 
 See [Supporting several Centreon versions](client.md#supporting-several-centreon-versions) for how to use them.
 
+### Platform topology
+
+| Method | Action |
+|--------|--------|
+| `PlatformTopology.Get` | Read the central, remote servers and pollers, and how they connect |
+| `PlatformTopology.Register` | Add a platform as pending |
+| `PlatformTopology.Delete` | Remove a platform |
+
+```go
+topology, err := client.PlatformTopology.Get(ctx)
+if err != nil {
+	log.Fatal(err)
+}
+for id, node := range topology.Nodes {
+	fmt.Println(id, node.Type, node.Label, node.Metadata.Address)
+}
+```
+
+**`Delete` also deletes the monitoring server the platform is linked to**, with its configuration. `Metadata.MonitoringServerID` is not 0 for such a platform, and that can be the case for a pending platform too.
+
+**Deleting the top level platform, normally the central, removes every platform from the topology.** For any other platform the children move to the top level one.
+
+- `Nodes` is keyed by platform ID, which `Delete` takes. It is not the monitoring server ID.
+- `Register` does not return an ID. Find the new platform in `Get` by its `Label`.
+- The parent given to `Register` must be a central or a remote. When you register a remote, Centreon does not look that address up and always uses the top level platform.
+- `Delete` answers an ID that does not exist with a 403, not a 404.
+- `Get` answers with a 404 when no platform is registered.
+
 ## API tokens
 
 `Tokens` has `List`, `All`, `Create` and `Delete`, and needs Centreon 25.10 or later.

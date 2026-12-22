@@ -68,7 +68,7 @@ To log in with a username and password instead, see [Authentication](doc/client.
 - [Listing and searching](doc/querying.md): pagination, search filters, resource status filters
 - [Configuration](doc/configuration.md): supported resources, updates, custom macros, applying changes
 - [Monitoring](doc/monitoring.md): real-time status, downtimes, acknowledgements, bulk actions
-- [Administration](doc/administration.md): platform information, tokens, authentication providers, proxy
+- [Administration](doc/administration.md): platform information and topology, tokens, authentication providers, proxy
 - [API reference](https://pkg.go.dev/github.com/tphakala/centreon-go-client/v2) on pkg.go.dev
 
 Contributions are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -1,7 +1,9 @@
 package centreon
 
 import (
+	"maps"
 	"net/http"
+	"reflect"
 	"testing"
 )
 
@@ -124,6 +126,87 @@ func TestUserFilterService_Update(t *testing.T) {
 	err := c.UserFilters.Update(t.Context(), 3, UpdateUserFilterRequest{Name: "updated-filter"})
 	if err != nil {
 		t.Fatalf("Update: %v", err)
+	}
+}
+
+// TestUserFilterService_GetThenUpdateKeepsCriteria pins that criteria read with
+// Get go back unchanged. Update replaces the filter, so a field lost on the way
+// is erased on the server.
+func TestUserFilterService_GetThenUpdateKeepsCriteria(t *testing.T) {
+	mux, c := newTestMux(t)
+
+	withSearchData := map[string]any{
+		"name": "resource_types", "type": "multi_select", "object_type": "types",
+		"value": []any{map[string]any{"id": "host", "name": "Host"}},
+		"search_data": map[string]any{
+			"field": "type", "id": "resource_types", "type": "multi_select",
+			"values": []any{
+				// The server stores keys it does not know in a value entry.
+				map[string]any{"id": "host", "value": "Host", "valueId": 1.0, "extra": map[string]any{"k": "v"}},
+			},
+		},
+	}
+	withoutSearchData := map[string]any{"name": "search", "type": "text", "value": "abc"}
+
+	mux.HandleFunc("GET /centreon/api/latest/users/filters/events-view/3", func(w http.ResponseWriter, _ *http.Request) {
+		// Get sends null for what a criterion does not have.
+		second := maps.Clone(withoutSearchData)
+		second["object_type"], second["search_data"] = nil, nil
+		writeJSON(w, http.StatusOK, map[string]any{
+			"id": 3, "name": "f", "order": 1, "criterias": []any{withSearchData, second},
+		})
+	})
+	var body map[string]any
+	mux.HandleFunc("PUT /centreon/api/latest/users/filters/events-view/3", func(w http.ResponseWriter, r *http.Request) {
+		body = decodeBody(t, r)
+		w.WriteHeader(http.StatusOK)
+	})
+
+	uf, err := c.UserFilters.Get(t.Context(), 3)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if err := c.UserFilters.Update(t.Context(), 3, UpdateUserFilterRequest{Name: uf.Name, Criteria: uf.Criteria}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if want := []any{withSearchData, withoutSearchData}; !reflect.DeepEqual(body["criterias"], want) {
+		t.Errorf("criterias = %v, want %v", body["criterias"], want)
+	}
+}
+
+// TestUserFilterService_NilSearchValues pins that nil Values go out as [],
+// because the server refuses null, and that the caller's request is not changed.
+func TestUserFilterService_NilSearchValues(t *testing.T) {
+	mux, c := newTestMux(t)
+	const path = "/centreon/api/latest/users/filters/events-view"
+	bodies := map[string]map[string]any{}
+	record := func(w http.ResponseWriter, r *http.Request) {
+		bodies[r.Method] = decodeBody(t, r)
+		writeJSON(w, http.StatusOK, map[string]int{"id": 3})
+	}
+	mux.HandleFunc("POST "+path, record)
+	mux.HandleFunc("PUT "+path+"/3", record)
+
+	data := &FilterSearchData{Field: "name", ID: "search", Type: "text"}
+	criteria := []FilterCriteria{{Name: "search", Type: "text", Value: "abc", SearchData: data}}
+	if _, err := c.UserFilters.Create(t.Context(), CreateUserFilterRequest{Name: "f", Criteria: criteria}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := c.UserFilters.Update(t.Context(), 3, UpdateUserFilterRequest{Name: "f", Criteria: criteria}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+
+	want := []any{map[string]any{
+		"name": "search", "type": "text", "value": "abc",
+		"search_data": map[string]any{"field": "name", "id": "search", "type": "text", "values": []any{}},
+	}}
+	for _, method := range []string{http.MethodPost, http.MethodPut} {
+		if got := bodies[method]["criterias"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s criterias = %v, want %v", method, got, want)
+		}
+	}
+	if data.Values != nil {
+		t.Errorf("caller's Values = %v, want nil", data.Values)
 	}
 }
 

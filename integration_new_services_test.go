@@ -6,8 +6,11 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -425,5 +428,72 @@ func TestIntegration_DashboardLifecycle(t *testing.T) {
 	}
 	if !foundAdmin {
 		t.Errorf("Shares.Contacts = %v, want to contain contact 1", shared.Shares.Contacts)
+	}
+}
+
+// TestIntegration_PlatformTopology registers a pending poller under the central,
+// finds it in the topology and deletes it. It deletes only the platform it
+// registered, and only while that is not linked to a monitoring server, because
+// Centreon deletes a linked monitoring server along with its platform. It skips
+// on a server without a registered central.
+func TestIntegration_PlatformTopology(t *testing.T) {
+	c := newIntegrationClient(t)
+	ctx := t.Context()
+
+	before, err := c.PlatformTopology.Get(ctx)
+	if apiErr, ok := errors.AsType[*APIError](err); ok && apiErr.HTTPStatus == http.StatusNotFound && !IsRouteNotFound(err) {
+		t.Skip("no platform is registered on this server")
+	}
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	centralID := 0
+	for id, node := range before.Nodes {
+		if node.Type == "central" {
+			centralID = id
+		}
+	}
+	if centralID == 0 {
+		t.Skip("no central in the topology")
+	}
+
+	now := time.Now().UnixNano()
+	req := &RegisterPlatformRequest{
+		Name:          fmt.Sprintf("go-it-poller-%d", now),
+		Type:          "poller",
+		Address:       fmt.Sprintf("go-it-%d.example.com", now),
+		ParentAddress: new(before.Nodes[centralID].Metadata.Address),
+	}
+	if err := c.PlatformTopology.Register(ctx, req); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	after, err := c.PlatformTopology.Get(ctx)
+	if err != nil {
+		t.Fatalf("Get after Register: %v", err)
+	}
+	id := 0
+	for nodeID, node := range after.Nodes {
+		if node.Label == req.Name {
+			id = nodeID
+		}
+	}
+	if id == 0 {
+		t.Fatalf("platform %q is not in the topology after Register", req.Name)
+	}
+	want := PlatformNode{Type: "poller", Label: req.Name, Metadata: PlatformNodeMetadata{Pending: true, Address: req.Address}}
+	if got := after.Nodes[id]; got != want {
+		t.Fatalf("registered node = %+v, want %+v", got, want)
+	}
+	if edge := (PlatformEdge{Source: id, Relation: "normal", Target: centralID}); !slices.Contains(after.Edges, edge) {
+		t.Errorf("edges = %+v, want %+v among them", after.Edges, edge)
+	}
+
+	if err := c.PlatformTopology.Delete(ctx, id); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	err = c.PlatformTopology.Delete(ctx, id)
+	if apiErr, ok := errors.AsType[*APIError](err); !ok || apiErr.HTTPStatus != http.StatusForbidden {
+		t.Errorf("second Delete error = %v, want an *APIError with HTTP 403", err)
 	}
 }

@@ -89,7 +89,8 @@ func (f *PlatformFeatures) IsEnabled(flag string) bool {
 }
 
 // PlatformService provides read-only access to Centreon platform metadata
-// (GET /platform/versions and /platform/installation/status). A consumer can
+// (GET /platform/versions, /platform/installation/status and
+// /platform/features). PlatformTopologyService has the topology. A consumer can
 // call Versions once at connect to detect the Centreon version and gate
 // endpoints that exist only on newer releases, instead of inferring support
 // from a 404. These endpoints live under /platform, not /configuration. The

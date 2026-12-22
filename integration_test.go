@@ -1472,12 +1472,26 @@ func checkITCommandDuplicateAndDelete(t *testing.T, client *Client, id int) {
 // round-trip that mock unit tests could not reach: Create and Update must send
 // the plural "criterias" array (25.10.x rejects the singular key with HTTP 500),
 // Get must decode "criterias" and "order", and Patch reorders (it sends "order",
-// not "name"). This is the first live round-trip for this service (#71).
+// not "name"). This is the first live round-trip for this service (#71). The
+// criteria must survive Get followed by Update, search_data included.
 func TestIntegration_UserFilterLifecycle(t *testing.T) {
 	client := newIntegrationClient(t)
 
 	name := fmt.Sprintf("go-it-filter-%d", time.Now().UnixNano())
-	id, err := client.UserFilters.Create(t.Context(), CreateUserFilterRequest{Name: name})
+	criteria := []FilterCriteria{
+		{
+			Name:  "resource_types",
+			Type:  "multi_select",
+			Value: []any{map[string]any{"id": "host", "name": "Host"}},
+			SearchData: &FilterSearchData{
+				Field: "type", ID: "resource_types", Type: "multi_select",
+				// "extra" is not in the schema of a value, which allows other keys.
+				Values: []map[string]any{{"id": "host", "value": "Host", "valueId": 1.0, "extra": "kept"}},
+			},
+		},
+		{Name: "search", Type: "text", Value: "abc"},
+	}
+	id, err := client.UserFilters.Create(t.Context(), CreateUserFilterRequest{Name: name, Criteria: criteria})
 	if err != nil {
 		t.Fatalf("UserFilters.Create: %v", err)
 	}
@@ -1497,9 +1511,12 @@ func TestIntegration_UserFilterLifecycle(t *testing.T) {
 	if uf.Name != name {
 		t.Errorf("Get Name = %q, want %q", uf.Name, name)
 	}
+	if !reflect.DeepEqual(uf.Criteria, criteria) {
+		t.Errorf("Get Criteria = %+v, want %+v", uf.Criteria, criteria)
+	}
 
 	newName := name + "-upd"
-	if err := client.UserFilters.Update(t.Context(), id, UpdateUserFilterRequest{Name: newName}); err != nil {
+	if err := client.UserFilters.Update(t.Context(), id, UpdateUserFilterRequest{Name: newName, Criteria: uf.Criteria}); err != nil {
 		t.Fatalf("UserFilters.Update (PUT): %v", err)
 	}
 	uf2, err := client.UserFilters.Get(t.Context(), id)
@@ -1508,6 +1525,9 @@ func TestIntegration_UserFilterLifecycle(t *testing.T) {
 	}
 	if uf2.Name != newName {
 		t.Errorf("Name after update = %q, want %q", uf2.Name, newName)
+	}
+	if !reflect.DeepEqual(uf2.Criteria, criteria) {
+		t.Errorf("Criteria after update = %+v, want %+v", uf2.Criteria, criteria)
 	}
 
 	// Patch is a reorder-only route: sending the filter's current order is a safe
