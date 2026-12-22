@@ -7,15 +7,16 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 )
 
 // TestIntegration_AuthenticationProviders reads all four providers and performs
-// a safe idempotent PUT round-trip (echo the GET'd object back), proving the
-// read struct is a valid full-replace write body. Secrets are left as returned;
-// no real credential is written.
+// a safe idempotent PUT round-trip (pass the GET'd object to Update), proving
+// that a provider can be read and written back. Secrets are left as returned; no
+// real credential is written.
 func TestIntegration_AuthenticationProviders(t *testing.T) {
 	c := newIntegrationClient(t)
 	ctx := t.Context()
@@ -63,6 +64,77 @@ func TestIntegration_AuthenticationProviders(t *testing.T) {
 	}
 	if err := c.Authentication.UpdateWebSSO(ctx, websso); err != nil {
 		t.Errorf("UpdateWebSSO (echo round-trip): %v", err)
+	}
+}
+
+// TestIntegration_AuthenticationProviderRelations maps a role and a group on the
+// OpenID and SAML providers, then reads each provider and writes it back. It does
+// not enable the mappings, and restores the original provider afterwards.
+func TestIntegration_AuthenticationProviderRelations(t *testing.T) {
+	c := newIntegrationClient(t)
+	accessGroups, err := c.AccessGroups.List(t.Context(), WithLimit(1))
+	if err != nil {
+		t.Fatalf("AccessGroups.List: %v", err)
+	}
+	contactGroups, err := c.ContactGroups.List(t.Context(), WithLimit(1))
+	if err != nil {
+		t.Fatalf("ContactGroups.List: %v", err)
+	}
+	if len(accessGroups.Result) == 0 || len(contactGroups.Result) == 0 {
+		t.Skip("needs an access group and a contact group")
+	}
+	ag, cg := accessGroups.Result[0], contactGroups.Result[0]
+	roles := []AuthenticationRoleRelation{{ClaimValue: "it-role", AccessGroup: NamedRef{ID: ag.ID, Name: ag.Name}, Priority: 1}}
+	groups := []AuthenticationGroupRelation{{GroupValue: "it-group", ContactGroup: NamedRef{ID: cg.ID, Name: cg.Name}}}
+
+	t.Run("openid", func(t *testing.T) {
+		checkProviderRelations(t, c.Authentication.GetOpenID, c.Authentication.UpdateOpenID, func(p *OpenIDProvider) {
+			p.RolesMapping.Relations, p.GroupsMapping.Relations = roles, groups
+		})
+	})
+	t.Run("saml", func(t *testing.T) {
+		checkProviderRelations(t, c.Authentication.GetSAML, c.Authentication.UpdateSAML, func(p *SAMLProvider) {
+			p.RolesMapping.Relations, p.GroupsMapping.Relations = roles, groups
+		})
+	})
+}
+
+// checkProviderRelations applies change to the provider get returns, updates it,
+// and checks that it reads back as sent, also after writing back what was read.
+func checkProviderRelations[T any](
+	t *testing.T, get func(context.Context) (*T, error), update func(context.Context, *T) error, change func(*T),
+) {
+	t.Helper()
+	original, err := get(t.Context())
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := cleanupContext(t)
+		defer cancel()
+		if err := update(ctx, original); err != nil {
+			t.Errorf("restore the original provider: %v", err)
+		}
+	})
+
+	want := new(T)
+	*want = *original
+	change(want)
+	if err := update(t.Context(), want); err != nil {
+		t.Fatalf("Update with relations: %v", err)
+	}
+	for _, step := range []string{"after Update", "after writing back what was read"} {
+		got, err := get(t.Context())
+		if err != nil {
+			t.Fatalf("Get %s: %v", step, err)
+		}
+		// The values may hold a secret, so a mismatch is reported without them.
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("provider %s differs from the one sent", step)
+		}
+		if err := update(t.Context(), got); err != nil {
+			t.Fatalf("Update with the provider read %s: %v", step, err)
+		}
 	}
 }
 

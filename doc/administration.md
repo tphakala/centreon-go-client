@@ -41,7 +41,18 @@ provider.IsActive = true
 err = client.Authentication.UpdateOpenID(ctx, provider)
 ```
 
-The `Relations` of role and group mappings are raw JSON, because their format has not been confirmed against a live server.
+The `Relations` of a role mapping tie a claim value to an access group, those of a group mapping to a contact group:
+
+```go
+provider.GroupsMapping.Relations = append(provider.GroupsMapping.Relations, centreon.AuthenticationGroupRelation{
+	GroupValue:   "monitoring-admins",
+	ContactGroup: centreon.NamedRef{ID: contactGroupID},
+})
+```
+
+An update sends the group's ID and ignores its name. A relation without an ID is an error. A relation whose ID names no group is not: Centreon drops it and still reports success.
+
+Up to v2.6.0 `Relations` were raw JSON, and writing back a provider as it was read failed when it had any. A provider you stored as JSON in the form it was read still loads. If you stored or wrote the relations in the form the API takes, with `access_group_id` and `contact_group_id`, change them to `"access_group": {"id": 1}` and `"contact_group": {"id": 3}`: the old keys are ignored when the JSON is loaded, and the update then fails for want of an ID.
 
 ## Proxy
 
