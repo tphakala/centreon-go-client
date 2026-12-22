@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// MetaServiceMetric is a metric that a meta-service is computed from.
+// MetaServiceMetric is a metric attached to a meta-service.
 type MetaServiceMetric struct {
 	ID   int    `json:"id"`
 	Name string `json:"name"`
@@ -36,16 +36,20 @@ type MonitoringMetaServiceService struct {
 	client *Client
 }
 
-// Metrics returns one page of the metrics a meta-service is computed from.
-// Unlike MonitoringServiceService.Metrics, this endpoint is paginated.
+// Metrics returns one page of the metrics attached to a meta-service. Unlike
+// MonitoringServiceService.Metrics, this endpoint is paginated. A metric that is
+// disabled in the meta-service's own list is returned too, and nothing in the
+// row marks it as disabled.
 //
 // Rows are sorted by metric ID unless opts has a WithSort. Centreon's own order
 // is by metric name alone (MetaServiceMetricRepositoryRDB.php:149 and :230,
 // Centreon Web 25.10.20 and 26.10.2), and metrics of different services often
 // share a name, so rows could repeat or go missing between pages.
 //
-// A meta-service ID that does not exist gives an *APIError with HTTP 500, not
-// 404 (seen on Centreon Web 25.10.20 and 26.10.2).
+// WithSearch does not work here: Centreon answers any search with an *APIError
+// carrying HTTP 500, so filter the rows on the client side. A meta-service ID
+// that does not exist also gives HTTP 500, not 404. All of this was seen on
+// Centreon Web 25.10.20 and 26.10.2.
 func (s *MonitoringMetaServiceService) Metrics(ctx context.Context, metaID int, opts ...ListOption) (*ListResponse[MetaServiceMetric], error) {
 	// Prepended, so a WithSort from the caller replaces it.
 	opts = append([]ListOption{WithSort(map[string]string{"id": "ASC"})}, opts...)

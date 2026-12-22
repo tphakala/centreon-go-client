@@ -15,7 +15,7 @@ To list only problems, or only some groups, see [Resource status filters](queryi
 
 Behavior to know about, seen on Centreon 25.10:
 
-- `GetHost`, `GetService` and `GetMetaService` do not report `NotificationEnabled`, which stays false, or extra fields such as `Severity` and `Icon`. Use `List` when you need them.
+- `GetHost`, `GetService` and `GetMetaService` do not report `NotificationEnabled`, which stays false. They also leave `LastCheck` and extra fields such as `Severity` and `Icon` empty. Use `List` when you need them.
 - `Severity` and `Icon` are raw JSON, because their format has not been confirmed against a live server.
 - `MonitoringServices.Metrics` returns an empty result for a service without performance data. Centreon gives the same answer for a host or service that does not exist, so the two cannot be told apart.
 - `CheckAttempt` is an `int` on `MonitoringHost` and a `string` on `MonitoringService`, as the API sends it.
@@ -25,7 +25,7 @@ Behavior to know about, seen on Centreon 25.10:
 For meta-services, seen on Centreon 25.10 and 26.10:
 
 - To list them with their status, use `Monitoring.List` with `WithResourceTypes("metaservice")`. `HostID` on these rows is not a host ID, so ignore it.
-- `MonitoringMetaServices.Metrics` returns one page of the metrics the meta-service is computed from, each with its service and host. The rows are sorted by metric ID unless you pass `WithSort`. A meta-service ID that does not exist gives a 500, not a 404.
+- `MonitoringMetaServices.Metrics` returns one page of the metrics attached to the meta-service, each with its service and host. Disabled metrics are included, and nothing marks them. The rows are sorted by metric ID unless you pass `WithSort`. `WithSearch` does not work here: Centreon answers it with a 500. A meta-service ID that does not exist gives a 500 too, not a 404.
 - `NotificationPolicies.GetForMetaService` gives a 404 for a meta-service that is not activated or not yet exported to the poller.
 
 ## Downtimes

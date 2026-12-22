@@ -90,9 +90,12 @@ func (s *MonitoringResourceService) All(ctx context.Context, opts ...ListOption)
 // GET /monitoring/resources/hosts/{id}, .../services/{sid} and
 // /monitoring/resources/metaservices/{id}. On Centreon 25.10.x the detail body
 // differs from the list payload: it sends "in_downtime" and "acknowledged" (not
-// "is_in_downtime"/"is_acknowledged"), and omits "host_id", "service_id", and
-// "is_notification_enabled" at the top level. For hosts and services the caller
-// fills HostID and ServiceID from the request arguments.
+// "is_in_downtime"/"is_acknowledged"), "flapping", "active_checks" and
+// "passive_checks" (not "is_in_flapping" and "has_..._checks_enabled"), and
+// omits "host_id", "service_id", and "is_notification_enabled" at the top level.
+// For hosts and services the caller fills HostID and ServiceID from the request
+// arguments. "last_check" is left out on purpose: it is a timestamp here, while
+// the list sends elapsed time such as "1h 6m" under the same name.
 type monitoringResourceDetail struct {
 	ID                   int                       `json:"id"`
 	Name                 string                    `json:"name"`
@@ -107,6 +110,11 @@ type monitoringResourceDetail struct {
 	Information          string                    `json:"information"`
 	Tries                string                    `json:"tries"`
 	LastStatusChange     string                    `json:"last_status_change"`
+	Flapping             bool                      `json:"flapping"`
+	ActiveChecks         bool                      `json:"active_checks"`
+	PassiveChecks        bool                      `json:"passive_checks"`
+	Duration             string                    `json:"duration"`
+	PerformanceData      *string                   `json:"performance_data"`
 }
 
 // toResource maps a decoded detail payload onto a MonitoringResource. HostID and
@@ -127,6 +135,12 @@ func (d *monitoringResourceDetail) toResource() *MonitoringResource {
 		Information:          d.Information,
 		Tries:                d.Tries,
 		LastStatusChange:     d.LastStatusChange,
+		IsInFlapping:         d.Flapping,
+		Duration:             d.Duration,
+		PerformanceData:      d.PerformanceData,
+
+		HasActiveChecksEnabled:  d.ActiveChecks,
+		HasPassiveChecksEnabled: d.PassiveChecks,
 	}
 }
 
@@ -136,8 +150,9 @@ func (d *monitoringResourceDetail) toResource() *MonitoringResource {
 // JSON shape than List: it sends "in_downtime" and "acknowledged" (mapped here
 // to IsInDowntime and IsAcknowledged) and omits "host_id" and
 // "is_notification_enabled". HostID is therefore populated from the hostID
-// argument, and NotificationEnabled is not reported by this endpoint and stays
-// false; use List when NotificationEnabled is needed.
+// argument. NotificationEnabled is not reported by this endpoint and stays
+// false, and LastCheck stays empty because the endpoint sends it in another
+// format; use List when either is needed.
 func (s *MonitoringResourceService) GetHost(ctx context.Context, hostID int) (*MonitoringResource, error) {
 	var detail monitoringResourceDetail
 	if err := s.client.get(ctx, fmt.Sprintf("/monitoring/resources/hosts/%d", hostID), &detail); err != nil {

@@ -189,6 +189,11 @@ func TestIntegration_MonitoringMetaServices(t *testing.T) {
 	if res.ID != id || res.Type != "metaservice" || res.HostID != 0 {
 		t.Errorf("GetMetaService(%d) = ID %d, Type %q, HostID %d, want ID %d, metaservice, 0", id, res.ID, res.Type, res.HostID, id)
 	}
+	// Both routes describe the same resource, so the flags must agree.
+	if row := resp.Result[0]; res.HasActiveChecksEnabled != row.HasActiveChecksEnabled || res.HasPassiveChecksEnabled != row.HasPassiveChecksEnabled {
+		t.Errorf("checks enabled = active %v, passive %v, want %v, %v as in the list",
+			res.HasActiveChecksEnabled, res.HasPassiveChecksEnabled, row.HasActiveChecksEnabled, row.HasPassiveChecksEnabled)
+	}
 	if _, err := client.MonitoringMetaServices.Timeline(t.Context(), id); err != nil {
 		t.Errorf("MonitoringMetaServices.Timeline(%d): %v", id, err)
 	}

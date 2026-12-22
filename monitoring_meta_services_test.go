@@ -66,7 +66,9 @@ func TestMonitoringMetaServiceService_Metrics(t *testing.T) {
 func TestMonitoringMetaServiceService_Timeline(t *testing.T) {
 	mux, c := newTestMux(t)
 
+	var gotLimit string
 	mux.HandleFunc("GET /centreon/api/latest/monitoring/metaservice/7/timeline", func(w http.ResponseWriter, r *http.Request) {
+		gotLimit = r.URL.Query().Get("limit")
 		writeJSON(w, http.StatusOK, map[string]any{
 			"result": []map[string]any{
 				{"id": 26, "type": "event", "date": "2026-12-22T08:48:01Z", "content": "no data"},
@@ -75,10 +77,11 @@ func TestMonitoringMetaServiceService_Timeline(t *testing.T) {
 		})
 	})
 
-	resp, err := c.MonitoringMetaServices.Timeline(t.Context(), 7)
+	resp, err := c.MonitoringMetaServices.Timeline(t.Context(), 7, WithLimit(5))
 	if err != nil {
 		t.Fatalf("Timeline: %v", err)
 	}
+	wantStr(t, "limit", gotLimit, "5")
 	if len(resp.Result) != 1 {
 		t.Fatalf("len(Result) = %d, want 1", len(resp.Result))
 	}
